@@ -1,0 +1,6 @@
+{
+  "name": "Mahi — Voice AI Assistant",
+  "description": "A real-time, audio-to-audio voice AI assistant with quick wit, sharp charm, and expressive live conversation.",
+  "requestFramePermissions": ["microphone", "camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
