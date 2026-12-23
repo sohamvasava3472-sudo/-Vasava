@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Check, Copy, Download, FileText, Send, Trash2 } from "lucide-react";
-import type { TranscriptMessage } from "../hooks/useMahiLiveSession";
+import type { TranscriptMessage } from "../hooks/useMayaLiveSession";
 
 interface ConversationTranscriptProps {
   messages: TranscriptMessage[];
@@ -35,7 +35,7 @@ function formatTranscriptForDownload(
     timeStyle: "short",
   });
   const header = [
-    "माही — बातचीत का लिखित रिकॉर्ड (Conversation Transcript)",
+    "माया — बातचीत का लिखित रिकॉर्ड (Conversation Transcript)",
     `निर्यात समय: ${exportedAt}`,
     `अंदाज़: ${activeVibeLabel} | आवाज़: ${activeVoiceLabel}`,
     "==================================================",
@@ -44,7 +44,7 @@ function formatTranscriptForDownload(
 
   const body = messages
     .map((msg) => {
-      const speaker = msg.speaker === "user" ? "आप" : "माही";
+      const speaker = msg.speaker === "user" ? "आप" : "माया";
       const mode = msg.mode === "voice" ? "बोलकर" : "लिखकर";
       const time = formatClockTime(msg.timestamp);
       return `[${time}] ${speaker} (${mode}):\n${msg.text.trim()}`;
@@ -91,7 +91,7 @@ export function ConversationTranscript({
 
     const link = document.createElement("a");
     link.href = url;
-    link.download = `mahi-transcript-${stamp}.txt`;
+    link.download = `maya-transcript-${stamp}.txt`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -187,17 +187,17 @@ export function ConversationTranscript({
               अभी इस सेशन में कोई बातचीत दर्ज नहीं हुई है।
             </p>
             <p className="text-xs text-[#A3A19B] max-w-lg leading-relaxed">
-              माही से बोलकर बात करें या नीचे लिखकर भेजें — आपकी और माही की पूरी बातचीत यहाँ साथ-साथ लिखी जाएगी, जिसे आप .txt फ़ाइल में डाउनलोड कर सकते हैं।
+              माया से बोलकर बात करें या नीचे लिखकर भेजें — आपकी और माया की पूरी बातचीत यहाँ साथ-साथ लिखी जाएगी, जिसे आप .txt फ़ाइल में डाउनलोड कर सकते हैं।
             </p>
           </div>
         ) : (
           messages.map((msg) => {
-            const isMahi = msg.speaker === "mahi";
+            const isMaya = msg.speaker === "maya";
             return (
               <article
                 key={msg.id}
                 className={`rounded-lg border px-4 py-3 space-y-1.5 ${
-                  isMahi
+                  isMaya
                     ? "bg-[#141419] border-white/10"
                     : "bg-[#1A1716] border-[#FF5A36]/25"
                 }`}
@@ -206,10 +206,10 @@ export function ConversationTranscript({
                   <div className="flex items-center gap-2 text-xs text-[#A3A19B]">
                     <span
                       className={`font-semibold ${
-                        isMahi ? "text-[#FF5A36]" : "text-[#F4F3F0]"
+                        isMaya ? "text-[#FF5A36]" : "text-[#F4F3F0]"
                       }`}
                     >
-                      {isMahi ? "माही" : "आप"}
+                      {isMaya ? "माया" : "आप"}
                     </span>
                     <span aria-hidden="true">·</span>
                     <span className="font-mono tabular-nums">
@@ -250,7 +250,7 @@ export function ConversationTranscript({
 
         {isSendingText && (
           <div className="rounded-lg border border-white/10 bg-[#141419] px-4 py-3 text-xs text-[#A3A19B]">
-            माही लिख रही है...
+            माया लिख रही है...
           </div>
         )}
       </div>
@@ -258,16 +258,16 @@ export function ConversationTranscript({
       {/* Write / Text Message Composer */}
       <form onSubmit={handleSubmit} className="space-y-2">
         <div className="flex flex-col sm:flex-row items-stretch sm:items-end gap-3">
-          <label htmlFor="mahi-text-input" className="sr-only">
-            माही को लिखकर संदेश भेजें
+          <label htmlFor="maya-text-input" className="sr-only">
+            माया को लिखकर संदेश भेजें
           </label>
           <textarea
-            id="mahi-text-input"
+            id="maya-text-input"
             rows={2}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="माही को कुछ लिखकर बोलें या उससे नोट, मैसेज, कविता लिखवाएं..."
+            placeholder="माया को कुछ लिखकर बोलें या उससे नोट, मैसेज, कविता लिखवाएं..."
             className="flex-1 resize-none rounded-lg border border-white/10 bg-[#0C0C0F] px-4 py-2.5 text-sm text-[#F4F3F0] placeholder:text-[#6E6C66] focus:outline-none focus:border-[#FF5A36] transition-colors"
           />
           <button
@@ -282,8 +282,8 @@ export function ConversationTranscript({
 
         <p className="text-xs text-[#A3A19B]">
           {isLive
-            ? "लाइव कॉल सक्रिय है — आपका लिखा संदेश सीधे कॉल पर जाएगा और माही बोलकर व लिखकर जवाब देगी।"
-            : "कॉल के बिना भी माही से लिखकर बात करें, या ऊपर बात शुरू करें दबाकर वॉइस कॉल जोड़ें।"}
+            ? "लाइव कॉल सक्रिय है — आपका लिखा संदेश सीधे कॉल पर जाएगा और माया बोलकर व लिखकर जवाब देगी।"
+            : "कॉल के बिना भी माया से लिखकर बात करें, या ऊपर बात शुरू करें दबाकर वॉइस कॉल जोड़ें।"}
         </p>
       </form>
     </section>

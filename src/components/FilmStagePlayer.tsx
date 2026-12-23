@@ -1,8 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { Film, Pause, Play, SkipForward } from "lucide-react";
-import type { SessionPhase } from "../hooks/useMahiLiveSession";
+import type { SessionPhase } from "../hooks/useMayaLiveSession";
+import mahiFilmFrameImg from "../assets/images/mahi_film_frame_1796444762875.jpg";
+import mahiPortraitImg from "../assets/images/mahi_portrait_1796442894445.jpg";
+import girlsFilmFrameImg from "../assets/images/girls_film_frame_1796444762973.jpg";
+import mahiGirlfriendLookImg from "../assets/images/mahi_girlfriend_look_1796443420009.jpg";
 
-export type FilmId = "mahi-film" | "girls-film";
+export type FilmId = "maya-film" | "girls-film";
 
 interface FilmScene {
   title: string;
@@ -22,14 +26,14 @@ interface FilmDefinition {
 }
 
 export const FILM_CATALOG: Record<FilmId, FilmDefinition> = {
-  "mahi-film": {
-    id: "mahi-film",
-    label: "माही फ़िल्म",
+  "maya-film": {
+    id: "maya-film",
+    label: "माया फ़िल्म",
     subtitle: "सोलो शाम की रील · 3 सीन",
     scenes: [
       {
         title: "बारिश की शाम कैफ़े",
-        src: "/src/assets/images/mahi_film_frame_1796444762875.jpg",
+        src: mahiFilmFrameImg,
         panX: -0.04,
         panY: -0.015,
         zoomStart: 1.02,
@@ -47,7 +51,7 @@ export const FILM_CATALOG: Record<FilmId, FilmDefinition> = {
       },
       {
         title: "स्टूडियो की रात",
-        src: "/src/assets/images/mahi_portrait_1796442894445.jpg",
+        src: mahiPortraitImg,
         panX: -0.02,
         panY: 0.02,
         zoomStart: 1.04,
@@ -63,7 +67,7 @@ export const FILM_CATALOG: Record<FilmId, FilmDefinition> = {
     scenes: [
       {
         title: "छत की रोशनी",
-        src: "/src/assets/images/girls_film_frame_1796444762973.jpg",
+        src: girlsFilmFrameImg,
         panX: 0.04,
         panY: -0.01,
         zoomStart: 1.02,
@@ -72,7 +76,7 @@ export const FILM_CATALOG: Record<FilmId, FilmDefinition> = {
       },
       {
         title: "सुनहरी शाम की गपशप",
-        src: "/src/assets/images/mahi_girlfriend_look_1796443420009.jpg",
+        src: mahiGirlfriendLookImg,
         panX: -0.03,
         panY: -0.02,
         zoomStart: 1.05,
@@ -222,7 +226,7 @@ export function FilmStagePlayer({
         outputLevel: voiceLevel,
       } = stateRef.current;
 
-      const film = FILM_CATALOG[filmId] ?? FILM_CATALOG["mahi-film"];
+      const film = FILM_CATALOG[filmId] ?? FILM_CATALOG["maya-film"];
       const sceneCount = Math.max(1, film.scenes.length);
       const totalDuration = sceneCount * SCENE_DURATION_SEC;
 
@@ -390,7 +394,7 @@ export function FilmStagePlayer({
       {/* Top Cinema Switcher */}
       <div className="absolute top-3 left-3 right-3 z-10 flex flex-wrap items-center justify-between gap-2">
         <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-[#0C0C0F]/90 border border-white/12">
-          {(["mahi-film", "girls-film"] as FilmId[]).map((id) => {
+          {(["maya-film", "girls-film"] as FilmId[]).map((id) => {
             const active = activeFilm === id;
             return (
               <button

@@ -204,6 +204,20 @@ export const DEFAULT_PHONE_APPS: PhoneAppEntry[] = [
     uri: "discord://",
     webFallbackUrl: "https://discord.com/app",
   },
+  {
+    id: "freefire",
+    name: "Free Fire",
+    aliases: ["free fire", "free fair", "ff", "फ्री फायर", "फ्री फेयर", "garena"],
+    uri: "intent://#Intent;package=com.dts.freefireth;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;end",
+    webFallbackUrl: "https://ff.garena.com/",
+  },
+  {
+    id: "freefiremax",
+    name: "Free Fire MAX",
+    aliases: ["free fire max", "free fair max", "ff max", "फ्री फायर मैक्स"],
+    uri: "intent://#Intent;package=com.dts.freefiremax;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;end",
+    webFallbackUrl: "https://ff.garena.com/",
+  },
 ];
 
 export function normalizeAppUri(rawInput: string, appName: string): string {

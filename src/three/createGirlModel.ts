@@ -1,6 +1,6 @@
 import * as THREE from "three";
 
-export type GirlVisualLook = "real" | "studio" | "girlfriend";
+export type GirlVisualLook = "real" | "roses" | "studio" | "girlfriend";
 
 export interface GirlRig {
   root: THREE.Group;
@@ -32,6 +32,7 @@ export interface GirlRig {
   leftThumb: THREE.Group;
   rightThumb: THREE.Group;
   blushMat: THREE.MeshBasicMaterial;
+  lipMat: THREE.MeshPhysicalMaterial;
   leftJhumka: THREE.Group;
   rightJhumka: THREE.Group;
   realLookAccessories: THREE.Group;
@@ -45,6 +46,14 @@ export interface GirlRig {
   rightBangles: THREE.Group;
   leftPayal: THREE.Group;
   rightPayal: THREE.Group;
+  bareFootGroups: THREE.Group[];
+  rosesBootGroups: THREE.Group[];
+  rosesForearmSleeves: THREE.Group[];
+  rosesPantsGroup: THREE.Group;
+  rosesCoatGroup: THREE.Group;
+  rosesHairBack: THREE.Group;
+  rosesAccessories: THREE.Group;
+  rosesBouquetGroup: THREE.Group;
   studioAccessories: THREE.Group;
   girlfriendAccessories: THREE.Group;
   studioHairBack: THREE.Group;
@@ -62,6 +71,9 @@ export interface GirlRig {
   blouseTexture: THREE.CanvasTexture;
   sareeTexture: THREE.CanvasTexture;
   palluTexture: THREE.CanvasTexture;
+  rosesTurtleneckTexture: THREE.CanvasTexture;
+  rosesCoatTexture: THREE.CanvasTexture;
+  rosesPantsTexture: THREE.CanvasTexture;
   audioRing: THREE.Mesh;
   audioRingMat: THREE.MeshStandardMaterial;
   dispose: () => void;
@@ -458,6 +470,160 @@ function createContactShadowTexture(): THREE.CanvasTexture {
   return texture;
 }
 
+function createRibbedTurtleneckTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext("2d")!;
+
+  const grad = ctx.createLinearGradient(0, 0, 0, 512);
+  grad.addColorStop(0, "#5c3f34");
+  grad.addColorStop(0.5, "#4c3229");
+  grad.addColorStop(1, "#3c261f");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Fine vertical sweater rib stripes
+  for (let x = 0; x < 512; x += 8) {
+    ctx.fillStyle = "rgba(255, 224, 206, 0.08)";
+    ctx.fillRect(x, 0, 3, 512);
+    ctx.fillStyle = "rgba(22, 10, 6, 0.22)";
+    ctx.fillRect(x + 4, 0, 3, 512);
+  }
+
+  // Soft horizontal knit grain
+  for (let y = 0; y < 512; y += 6) {
+    ctx.fillStyle =
+      y % 12 === 0 ? "rgba(255, 232, 220, 0.035)" : "rgba(18, 8, 5, 0.045)";
+    ctx.fillRect(0, y, 512, 2);
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+function createCreamCoatTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext("2d")!;
+
+  const grad = ctx.createLinearGradient(0, 0, 0, 512);
+  grad.addColorStop(0, "#f2e8dc");
+  grad.addColorStop(0.6, "#e8dac9");
+  grad.addColorStop(1, "#dccab6");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Subtle wool coat weave
+  for (let i = 0; i < 2400; i++) {
+    const x = Math.random() * 512;
+    const y = Math.random() * 512;
+    ctx.fillStyle =
+      i % 2 === 0 ? "rgba(255, 252, 246, 0.08)" : "rgba(155, 132, 110, 0.05)";
+    ctx.fillRect(x, y, 2, 2);
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+function createTailoredPantsTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext("2d")!;
+
+  const grad = ctx.createLinearGradient(0, 0, 0, 256);
+  grad.addColorStop(0, "#242731");
+  grad.addColorStop(0.55, "#191b23");
+  grad.addColorStop(1, "#121319");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Subtle vertical tailored crease highlights
+  for (let x = 0; x < 256; x += 16) {
+    ctx.fillStyle = "rgba(255, 255, 255, 0.025)";
+    ctx.fillRect(x, 0, 2, 256);
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+function createRosePetalTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext("2d")!;
+
+  const grad = ctx.createLinearGradient(0, 256, 0, 0);
+  grad.addColorStop(0, "#6e0310");
+  grad.addColorStop(0.42, "#c60d20");
+  grad.addColorStop(0.82, "#ed1e32");
+  grad.addColorStop(1, "#ff475a");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Fine radial petal veins
+  ctx.strokeStyle = "rgba(255, 165, 175, 0.14)";
+  ctx.lineWidth = 1.5;
+  for (let i = -5; i <= 5; i++) {
+    ctx.beginPath();
+    ctx.moveTo(128 + i * 6, 256);
+    ctx.quadraticCurveTo(128 + i * 14, 128, 128 + i * 22, 14);
+    ctx.stroke();
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+function createRoseLeafTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext("2d")!;
+
+  const grad = ctx.createLinearGradient(0, 256, 0, 0);
+  grad.addColorStop(0, "#1c4a21");
+  grad.addColorStop(0.55, "#2b6b32");
+  grad.addColorStop(1, "#3b8440");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Central rib & diagonal botanical leaf veins
+  ctx.strokeStyle = "rgba(170, 224, 150, 0.34)";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(128, 256);
+  ctx.lineTo(128, 10);
+  ctx.stroke();
+
+  ctx.lineWidth = 1.6;
+  for (let y = 40; y < 230; y += 34) {
+    ctx.beginPath();
+    ctx.moveTo(128, y);
+    ctx.lineTo(38, y - 28);
+    ctx.moveTo(128, y);
+    ctx.lineTo(218, y - 28);
+    ctx.stroke();
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+  return texture;
+}
+
 function createRealisticHeadGeometry(): THREE.BufferGeometry {
   const geo = new THREE.SphereGeometry(0.115, 48, 40);
   const pos = geo.attributes.position;
@@ -692,7 +858,83 @@ export function createGirlModel(maxAnisotropy = 4): GirlRig {
   const blouseTexture = trackTex(createSareeBlouseTexture());
   const sareeTexture = trackTex(createSareeDrapedTexture());
   const palluTexture = trackTex(createSareePalluTexture());
+  const rosesTurtleneckTexture = trackTex(createRibbedTurtleneckTexture());
+  const rosesCoatTexture = trackTex(createCreamCoatTexture());
+  const rosesPantsTexture = trackTex(createTailoredPantsTexture());
+  const rosePetalTexture = trackTex(createRosePetalTexture());
+  const roseLeafTexture = trackTex(createRoseLeafTexture());
   const shadowTex = trackTex(createContactShadowTexture());
+
+  const rosesCoatMat = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0xffffff,
+      map: rosesCoatTexture,
+      roughness: 0.72,
+      metalness: 0.02,
+      sheen: 0.38,
+      sheenColor: new THREE.Color(0xfff5ea),
+      sheenRoughness: 0.65,
+      side: THREE.DoubleSide,
+    })
+  );
+
+  const rosesPantsMat = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0xffffff,
+      map: rosesPantsTexture,
+      roughness: 0.62,
+      metalness: 0.04,
+      sheen: 0.25,
+      sheenColor: new THREE.Color(0x52586b),
+      sheenRoughness: 0.6,
+    })
+  );
+
+  const roseBootMat = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0x14151b,
+      roughness: 0.36,
+      metalness: 0.12,
+      clearcoat: 0.28,
+      clearcoatRoughness: 0.35,
+    })
+  );
+
+  const rosePetalMat = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0xffffff,
+      map: rosePetalTexture,
+      emissive: new THREE.Color(0x280206),
+      emissiveIntensity: 0.32,
+      roughness: 0.42,
+      metalness: 0.02,
+      sheen: 0.78,
+      sheenColor: new THREE.Color(0xff5e6e),
+      sheenRoughness: 0.35,
+      side: THREE.DoubleSide,
+    })
+  );
+
+  const roseLeafMat = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0xffffff,
+      map: roseLeafTexture,
+      roughness: 0.48,
+      metalness: 0.02,
+      sheen: 0.35,
+      sheenColor: new THREE.Color(0x63a85f),
+      sheenRoughness: 0.5,
+      side: THREE.DoubleSide,
+    })
+  );
+
+  const roseStemMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x2a612d,
+      roughness: 0.58,
+      metalness: 0.02,
+    })
+  );
 
   // Realistic PBR human skin (warm wheatish-peach with satin sheen & subtle moisture clearcoat)
   const skinMat = trackMat(
@@ -1092,6 +1334,13 @@ export function createGirlModel(maxAnisotropy = 4): GirlRig {
   const sandalStrapGeo = trackGeo(new THREE.TorusGeometry(0.029, 0.0024, 8, 22));
 
   const payalGroups: THREE.Group[] = [];
+  const bareFootGroups: THREE.Group[] = [];
+  const rosesBootGroups: THREE.Group[] = [];
+
+  const bootShaftGeo = trackGeo(new THREE.CylinderGeometry(0.036, 0.033, 0.095, 22));
+  const bootFootGeo = trackGeo(new THREE.CapsuleGeometry(0.027, 0.068, 8, 16));
+  const bootSoleGeo = trackGeo(new THREE.CylinderGeometry(0.035, 0.037, 0.011, 22));
+  const bootHeelGeo = trackGeo(new THREE.CylinderGeometry(0.017, 0.015, 0.018, 14));
 
   ([-1, 1] as const).forEach((side) => {
     const legRoot = new THREE.Group();
@@ -1180,6 +1429,36 @@ export function createGirlModel(maxAnisotropy = 4): GirlRig {
     }
 
     legRoot.add(footGroup);
+    bareFootGroups.push(footGroup);
+
+    // Sleek Black Ankle Boot for Roses Look
+    const bootGroup = new THREE.Group();
+    bootGroup.visible = false;
+
+    const bootShaft = new THREE.Mesh(bootShaftGeo, roseBootMat);
+    bootShaft.position.set(0, 0.064, -0.002);
+    bootShaft.castShadow = true;
+    bootGroup.add(bootShaft);
+
+    const bootFoot = new THREE.Mesh(bootFootGeo, roseBootMat);
+    bootFoot.position.set(0, 0.026, 0.044);
+    bootFoot.rotation.x = Math.PI / 2 + 0.12;
+    bootFoot.scale.set(1.04, 1.05, 0.74);
+    bootFoot.castShadow = true;
+    bootGroup.add(bootFoot);
+
+    const bootSole = new THREE.Mesh(bootSoleGeo, roseBootMat);
+    bootSole.position.set(0, 0.006, 0.045);
+    bootSole.scale.set(0.95, 1, 2.35);
+    bootGroup.add(bootSole);
+
+    const bootHeel = new THREE.Mesh(bootHeelGeo, roseBootMat);
+    bootHeel.position.set(0, 0.009, -0.014);
+    bootGroup.add(bootHeel);
+
+    legRoot.add(bootGroup);
+    rosesBootGroups.push(bootGroup);
+
     lowerBodyGroup.add(legRoot);
   });
 
@@ -1263,6 +1542,70 @@ export function createGirlModel(maxAnisotropy = 4): GirlRig {
   casualLowerSkirt.receiveShadow = true;
   casualLowerSkirt.visible = false;
   lowerBodyGroup.add(casualLowerSkirt);
+
+  // High-Waisted Belted Charcoal Trousers + Draped Cream Coat Tails (Roses Look)
+  const rosesPantsGroup = new THREE.Group();
+  rosesPantsGroup.visible = false;
+
+  const trouserHipProfile = [
+    new THREE.Vector2(0.142, 0.71),
+    new THREE.Vector2(0.148, 0.81),
+    new THREE.Vector2(0.130, 0.90),
+    new THREE.Vector2(0.123, 0.94),
+    new THREE.Vector2(0, 0.94),
+  ];
+  const trouserHipMesh = new THREE.Mesh(
+    trackGeo(new THREE.LatheGeometry(trouserHipProfile, 36)),
+    rosesPantsMat
+  );
+  trouserHipMesh.scale.set(1.13, 1, 0.76);
+  trouserHipMesh.castShadow = true;
+  trouserHipMesh.receiveShadow = true;
+  rosesPantsGroup.add(trouserHipMesh);
+
+  // Sleek Waistband Trim + Vertical Fly Placket + Metallic Silver Buttons
+  const trouserWaistband = new THREE.Mesh(
+    trackGeo(new THREE.TorusGeometry(0.123, 0.0085, 10, 36)),
+    rosesPantsMat
+  );
+  trouserWaistband.rotation.x = Math.PI / 2;
+  trouserWaistband.position.set(0, 0.935, 0);
+  trouserWaistband.scale.set(1.13, 0.76, 1);
+  rosesPantsGroup.add(trouserWaistband);
+
+  const flyPlacket = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(0.026, 0.145, 0.012)),
+    rosesPantsMat
+  );
+  flyPlacket.position.set(-0.008, 0.855, 0.098);
+  flyPlacket.rotation.x = -0.14;
+  rosesPantsGroup.add(flyPlacket);
+
+  const trouserBtnGeo = trackGeo(new THREE.CylinderGeometry(0.0068, 0.0068, 0.006, 16));
+  [0.905, 0.848].forEach((btnY, idx) => {
+    const btn = new THREE.Mesh(trouserBtnGeo, brushedSteelMat);
+    btn.rotation.x = Math.PI / 2 - 0.14;
+    btn.position.set(-0.012, btnY, idx === 0 ? 0.100 : 0.109);
+    rosesPantsGroup.add(btn);
+  });
+
+  // Lower Draped Cream Coat Tails (open front slit leaving dark trousers visible)
+  const coatLowerProfile = [
+    new THREE.Vector2(0.210, 0.43),
+    new THREE.Vector2(0.194, 0.58),
+    new THREE.Vector2(0.174, 0.74),
+    new THREE.Vector2(0.156, 0.90),
+  ];
+  const coatLowerGeo = trackGeo(
+    new THREE.LatheGeometry(coatLowerProfile, 40, 0.56, Math.PI * 2 - 1.12)
+  );
+  const coatLowerMesh = new THREE.Mesh(coatLowerGeo, rosesCoatMat);
+  coatLowerMesh.scale.set(1.17, 1, 0.80);
+  coatLowerMesh.castShadow = true;
+  coatLowerMesh.receiveShadow = true;
+  rosesPantsGroup.add(coatLowerMesh);
+
+  lowerBodyGroup.add(rosesPantsGroup);
 
   // =========================================================================
   // UPPER REAL HUMAN BODY (Waist Y = 0.98):
@@ -1403,6 +1746,113 @@ export function createGirlModel(maxAnisotropy = 4): GirlRig {
   );
   bodyGroup.add(sweaterCollar);
 
+  // Ribbed Brown Turtleneck High Collar + Open Draped Cream Trench Coat + Lapels (Roses Look)
+  const rosesCoatGroup = new THREE.Group();
+  rosesCoatGroup.visible = false;
+
+  const turtleneckMat = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0xffffff,
+      map: rosesTurtleneckTexture,
+      roughness: 0.78,
+      metalness: 0.02,
+      sheen: 0.3,
+      sheenColor: new THREE.Color(0x9a7566),
+      sheenRoughness: 0.7,
+    })
+  );
+
+  // Ribbed Turtleneck Upper Chest Cover & Tall Neck Collar
+  const turtleneckChest = new THREE.Mesh(
+    trackGeo(new THREE.SphereGeometry(0.095, 24, 18, 0, Math.PI * 2, 0, Math.PI * 0.65)),
+    turtleneckMat
+  );
+  turtleneckChest.position.set(0, 0.422, 0.025);
+  turtleneckChest.scale.set(1.09, 0.79, 0.89);
+  rosesCoatGroup.add(turtleneckChest);
+
+  const turtleneckCollarProfile = [
+    new THREE.Vector2(0.068, 0.445),
+    new THREE.Vector2(0.056, 0.478),
+    new THREE.Vector2(0.052, 0.515),
+    new THREE.Vector2(0.054, 0.534),
+    new THREE.Vector2(0.044, 0.534),
+  ];
+  const turtleneckCollar = new THREE.Mesh(
+    trackGeo(new THREE.LatheGeometry(turtleneckCollarProfile, 30)),
+    turtleneckMat
+  );
+  turtleneckCollar.position.set(0, 0, 0.006);
+  turtleneckCollar.castShadow = true;
+  rosesCoatGroup.add(turtleneckCollar);
+
+  // Draped Cream Coat Upper Body Shell (open down the front V to showcase turtleneck & trousers)
+  const coatUpperProfile = [
+    new THREE.Vector2(0.156, 0.0),
+    new THREE.Vector2(0.150, 0.08),
+    new THREE.Vector2(0.164, 0.19),
+    new THREE.Vector2(0.178, 0.29),
+    new THREE.Vector2(0.172, 0.39),
+    new THREE.Vector2(0.132, 0.455),
+    new THREE.Vector2(0.088, 0.475),
+  ];
+  const coatUpperGeo = trackGeo(
+    new THREE.LatheGeometry(coatUpperProfile, 42, 0.52, Math.PI * 2 - 1.04)
+  );
+  const coatUpperMesh = new THREE.Mesh(coatUpperGeo, rosesCoatMat);
+  coatUpperMesh.scale.set(1.16, 1, 0.78);
+  coatUpperMesh.castShadow = true;
+  coatUpperMesh.receiveShadow = true;
+  rosesCoatGroup.add(coatUpperMesh);
+
+  // Tailored Wide Cream Trench Lapels (left & right)
+  const lapelShape = new THREE.Shape();
+  lapelShape.moveTo(0, 0);
+  lapelShape.lineTo(0.064, -0.026);
+  lapelShape.lineTo(0.044, -0.185);
+  lapelShape.lineTo(0.022, -0.445);
+  lapelShape.lineTo(-0.010, -0.455);
+  lapelShape.lineTo(-0.012, -0.160);
+  lapelShape.closePath();
+
+  const lapelGeo = trackGeo(
+    new THREE.ExtrudeGeometry(lapelShape, {
+      depth: 0.011,
+      bevelEnabled: true,
+      bevelThickness: 0.004,
+      bevelSize: 0.003,
+      bevelSegments: 2,
+    })
+  );
+
+  ([-1, 1] as const).forEach((side) => {
+    const lapel = new THREE.Mesh(lapelGeo, rosesCoatMat);
+    lapel.position.set(side * 0.084, 0.455, 0.066);
+    lapel.scale.set(side, 1, 1);
+    lapel.rotation.y = side * -0.44;
+    lapel.rotation.x = 0.09;
+    lapel.rotation.z = side * -0.05;
+    lapel.castShadow = true;
+    rosesCoatGroup.add(lapel);
+  });
+
+  // Soft Cream Coat Collar Wrap Behind Neck
+  const coatCollarCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.086, 0.455, 0.045),
+    new THREE.Vector3(-0.096, 0.472, -0.022),
+    new THREE.Vector3(0, 0.484, -0.066),
+    new THREE.Vector3(0.096, 0.472, -0.022),
+    new THREE.Vector3(0.086, 0.455, 0.045),
+  ]);
+  const coatCollarMesh = new THREE.Mesh(
+    trackGeo(new THREE.TubeGeometry(coatCollarCurve, 28, 0.018, 10, false)),
+    rosesCoatMat
+  );
+  coatCollarMesh.castShadow = true;
+  rosesCoatGroup.add(coatCollarMesh);
+
+  bodyGroup.add(rosesCoatGroup);
+
   // =========================================================================
   // ARTICULATED REAL HUMAN ARMS, WRISTS, BANGLES & TWO-JOINT SCULPTED HANDS
   // =========================================================================
@@ -1426,6 +1876,17 @@ export function createGirlModel(maxAnisotropy = 4): GirlRig {
     new THREE.Vector2(0, -0.22),
   ];
   const forearmGeo = trackGeo(new THREE.LatheGeometry(forearmProfile, 22));
+  const coatForearmProfile = [
+    new THREE.Vector2(0, 0.01),
+    new THREE.Vector2(0.041, 0.005),
+    new THREE.Vector2(0.044, -0.07),
+    new THREE.Vector2(0.039, -0.155),
+    new THREE.Vector2(0.045, -0.175), // folded coat cuff flare
+    new THREE.Vector2(0.043, -0.188),
+    new THREE.Vector2(0, -0.188),
+  ];
+  const coatForearmGeo = trackGeo(new THREE.LatheGeometry(coatForearmProfile, 22));
+  const coatCuffTrimGeo = trackGeo(new THREE.TorusGeometry(0.043, 0.0055, 8, 22));
   const bangleGeo = trackGeo(new THREE.TorusGeometry(0.0255, 0.0026, 8, 24));
 
   // Realistic multi-part anatomical hand geometries (beveled palm + 3-phalanx fingers + knuckles + nails + ring)
@@ -1464,6 +1925,19 @@ export function createGirlModel(maxAnisotropy = 4): GirlRig {
     const forearm = new THREE.Mesh(forearmGeo, skinMat);
     forearm.castShadow = true;
     forearmPivot.add(forearm);
+
+    // Cream Coat Forearm Sleeve + Folded Cuff (visible in Roses look)
+    const coatForearmGroup = new THREE.Group();
+    coatForearmGroup.visible = false;
+    const coatForearmMesh = new THREE.Mesh(coatForearmGeo, rosesCoatMat);
+    coatForearmMesh.castShadow = true;
+    coatForearmGroup.add(coatForearmMesh);
+
+    const coatCuffRim = new THREE.Mesh(coatCuffTrimGeo, rosesCoatMat);
+    coatCuffRim.rotation.x = Math.PI / 2;
+    coatCuffRim.position.set(0, -0.176, 0);
+    coatForearmGroup.add(coatCuffRim);
+    forearmPivot.add(coatForearmGroup);
 
     // Stacked Oxidized Silver Bangles (Choodiyan)
     const banglesGroup = new THREE.Group();
@@ -1618,11 +2092,166 @@ export function createGirlModel(maxAnisotropy = 4): GirlRig {
     forearmPivot.add(handGroup);
     armPivot.add(forearmPivot);
     bodyGroup.add(armPivot);
-    return { armPivot, forearmPivot, handGroup, banglesGroup, fingerClusters, thumbPivot };
+    return { armPivot, forearmPivot, handGroup, banglesGroup, coatForearmGroup, fingerClusters, thumbPivot };
   };
 
   const leftArmRig = buildHumanArm(-1);
   const rightArmRig = buildHumanArm(1);
+  const rosesForearmSleeves = [leftArmRig.coatForearmGroup, rightArmRig.coatForearmGroup];
+
+  // Bouquet of 4 Blooming Red Roses Held Naturally in Left Hand (viewer's left side)
+  const rosesBouquetGroup = new THREE.Group();
+  rosesBouquetGroup.visible = false;
+  rosesBouquetGroup.position.set(0.004, -0.018, 0.014);
+  rosesBouquetGroup.rotation.set(0.06, 0, -0.08);
+
+  const petalBaseGeo = trackGeo(
+    new THREE.SphereGeometry(0.016, 12, 10, 0, Math.PI * 0.92, 0.18, Math.PI * 0.72)
+  );
+  const calyxConeGeo = trackGeo(new THREE.ConeGeometry(0.012, 0.018, 8));
+  const sepalGeo = trackGeo(new THREE.ConeGeometry(0.0038, 0.016, 5));
+
+  const leafShape = new THREE.Shape();
+  leafShape.moveTo(0, 0);
+  leafShape.quadraticCurveTo(0.015, 0.014, 0.004, 0.036);
+  leafShape.lineTo(0, 0.044);
+  leafShape.lineTo(-0.004, 0.036);
+  leafShape.quadraticCurveTo(-0.015, 0.014, 0, 0);
+  const roseLeafGeo = trackGeo(new THREE.ShapeGeometry(leafShape, 8));
+
+  const buildRoseBloom = (bloomScale: number) => {
+    const flower = new THREE.Group();
+    flower.scale.setScalar(bloomScale);
+
+    // Green floral receptacle & sepals (oriented along +Z stem top)
+    const calyx = new THREE.Mesh(calyxConeGeo, roseStemMat);
+    calyx.rotation.x = Math.PI / 2;
+    calyx.position.z = -0.005;
+    flower.add(calyx);
+
+    for (let s = 0; s < 5; s++) {
+      const ang = (s / 5) * Math.PI * 2;
+      const sepal = new THREE.Mesh(sepalGeo, roseLeafMat);
+      sepal.position.set(Math.cos(ang) * 0.010, Math.sin(ang) * 0.010, 0.004);
+      sepal.rotation.z = ang - Math.PI / 2;
+      sepal.rotation.x = 0.85;
+      flower.add(sepal);
+    }
+
+    // Center tight bud core
+    const centerBud = new THREE.Mesh(
+      trackGeo(new THREE.SphereGeometry(0.0085, 12, 10)),
+      rosePetalMat
+    );
+    centerBud.position.z = 0.012;
+    centerBud.scale.set(0.85, 0.85, 1.35);
+    flower.add(centerBud);
+
+    // 3 Concentric Spiral Whorls of Cupped Crimson Petals
+    const rings = [
+      { count: 4, radius: 0.0065, z: 0.010, tilt: 0.34, scale: 0.72 },
+      { count: 5, radius: 0.0105, z: 0.008, tilt: 0.58, scale: 0.94 },
+      { count: 6, radius: 0.0135, z: 0.006, tilt: 0.86, scale: 1.14 },
+    ];
+    rings.forEach((ring, rIdx) => {
+      for (let i = 0; i < ring.count; i++) {
+        const ang = (i / ring.count) * Math.PI * 2 + rIdx * 0.55;
+        const pHolder = new THREE.Group();
+        pHolder.rotation.z = ang;
+        const petal = new THREE.Mesh(petalBaseGeo, rosePetalMat);
+        petal.position.set(ring.radius, 0, ring.z);
+        petal.rotation.y = Math.PI / 2 - ring.tilt;
+        petal.rotation.x = Math.PI / 2;
+        petal.scale.set(ring.scale, ring.scale * 1.18, ring.scale);
+        petal.castShadow = true;
+        pHolder.add(petal);
+        flower.add(pHolder);
+      }
+    });
+
+    return flower;
+  };
+
+  const stemConfigs = [
+    {
+      // Tall upper-left rose
+      pts: [
+        new THREE.Vector3(-0.004, 0.008, -0.155),
+        new THREE.Vector3(-0.002, 0.003, 0.0),
+        new THREE.Vector3(-0.024, -0.008, 0.165),
+        new THREE.Vector3(-0.048, -0.022, 0.325),
+      ],
+      bloomScale: 1.15,
+      tiltX: 0.25,
+      tiltY: 0.18,
+    },
+    {
+      // Tall upper-center-right rose
+      pts: [
+        new THREE.Vector3(0.002, 0.010, -0.150),
+        new THREE.Vector3(0.003, 0.004, 0.0),
+        new THREE.Vector3(0.014, -0.012, 0.175),
+        new THREE.Vector3(0.028, -0.028, 0.335),
+      ],
+      bloomScale: 1.24,
+      tiltX: 0.28,
+      tiltY: -0.12,
+    },
+    {
+      // Mid-tier red rose
+      pts: [
+        new THREE.Vector3(-0.002, 0.006, -0.145),
+        new THREE.Vector3(-0.003, 0.001, 0.0),
+        new THREE.Vector3(-0.028, -0.018, 0.135),
+        new THREE.Vector3(-0.044, -0.038, 0.245),
+      ],
+      bloomScale: 1.05,
+      tiltX: 0.42,
+      tiltY: 0.26,
+    },
+    {
+      // Lower foreground rose bud
+      pts: [
+        new THREE.Vector3(0.004, 0.005, -0.140),
+        new THREE.Vector3(0.001, -0.001, 0.0),
+        new THREE.Vector3(-0.016, -0.024, 0.105),
+        new THREE.Vector3(-0.036, -0.046, 0.185),
+      ],
+      bloomScale: 0.94,
+      tiltX: 0.48,
+      tiltY: 0.34,
+    },
+  ];
+
+  stemConfigs.forEach((cfg, idx) => {
+    const stemCurve = new THREE.CatmullRomCurve3(cfg.pts);
+    const stemMesh = new THREE.Mesh(
+      trackGeo(new THREE.TubeGeometry(stemCurve, 24, 0.0036, 7, false)),
+      roseStemMat
+    );
+    stemMesh.castShadow = true;
+    rosesBouquetGroup.add(stemMesh);
+
+    const tip = cfg.pts[cfg.pts.length - 1];
+    const bloom = buildRoseBloom(cfg.bloomScale);
+    bloom.position.copy(tip);
+    bloom.rotation.set(cfg.tiltX, cfg.tiltY, idx * 0.4);
+    rosesBouquetGroup.add(bloom);
+
+    // Add 2 botanical rose leaves along each stem above the hand
+    [0.62, 0.78].forEach((tVal, lIdx) => {
+      const leafPos = stemCurve.getPointAt(tVal);
+      const leaf = new THREE.Mesh(roseLeafGeo, roseLeafMat);
+      leaf.position.copy(leafPos);
+      const dir = (idx + lIdx) % 2 === 0 ? 1 : -1;
+      leaf.rotation.set(0.55, dir * 0.45, dir * -0.85);
+      leaf.scale.setScalar(0.85 + lIdx * 0.12);
+      leaf.castShadow = true;
+      rosesBouquetGroup.add(leaf);
+    });
+  });
+
+  leftArmRig.handGroup.add(rosesBouquetGroup);
 
   // Slender Realistic Human Neck
   const neckGeo = trackGeo(new THREE.CylinderGeometry(0.043, 0.055, 0.15, 24));
@@ -2113,6 +2742,65 @@ export function createGirlModel(maxAnisotropy = 4): GirlRig {
   girlfriendAccessories.add(clip);
   headGroup.add(girlfriendAccessories);
 
+  // Roses Look: Voluminous Flowing Long Dark Hair + Delicate Silver Hoop Earrings
+  const rosesHairBack = new THREE.Group();
+  rosesHairBack.visible = false;
+  for (let i = -4; i <= 4; i++) {
+    const xOff = i * 0.028;
+    const zBack = -0.072 + Math.abs(i) * 0.008;
+    const waveGeo = trackGeo(
+      createTaperedStrandGeometry(
+        [
+          new THREE.Vector3(xOff * 0.65, 0.09, -0.062),
+          new THREE.Vector3(xOff * 1.12, -0.02, zBack - 0.022),
+          new THREE.Vector3(xOff * 1.30, -0.17, zBack - 0.006),
+          new THREE.Vector3(xOff * 1.24, -0.34, zBack + 0.024),
+          new THREE.Vector3(xOff * 1.08, -0.49, zBack + 0.032),
+        ],
+        0.027,
+        0.0052,
+        30,
+        10
+      )
+    );
+    const strand = new THREE.Mesh(waveGeo, hairMat);
+    strand.castShadow = true;
+    rosesHairBack.add(strand);
+  }
+  // Dual Front Shoulder Hair Waves framing cheeks & spilling onto cream coat lapels
+  [-1, 1].forEach((side) => {
+    const frontWaveGeo = trackGeo(
+      createTaperedStrandGeometry(
+        [
+          new THREE.Vector3(side * 0.095, 0.04, 0.024),
+          new THREE.Vector3(side * 0.122, -0.09, 0.048),
+          new THREE.Vector3(side * 0.118, -0.23, 0.078),
+          new THREE.Vector3(side * 0.094, -0.37, 0.090),
+          new THREE.Vector3(side * 0.078, -0.46, 0.078),
+        ],
+        0.023,
+        0.0045,
+        28,
+        10
+      )
+    );
+    const frontWave = new THREE.Mesh(frontWaveGeo, hairMat);
+    frontWave.castShadow = true;
+    rosesHairBack.add(frontWave);
+  });
+  headGroup.add(rosesHairBack);
+
+  const rosesAccessories = new THREE.Group();
+  rosesAccessories.visible = false;
+  const silverHoopGeo = trackGeo(new THREE.TorusGeometry(0.0115, 0.0018, 10, 22));
+  ([-1, 1] as const).forEach((side) => {
+    const hoop = new THREE.Mesh(silverHoopGeo, oxidizedSilverMat);
+    hoop.position.set(side * 0.098, -0.028, -0.002);
+    hoop.rotation.y = Math.PI / 2 - side * 0.15;
+    rosesAccessories.add(hoop);
+  });
+  headGroup.add(rosesAccessories);
+
   const dispose = () => {
     disposables.forEach((d) => d.dispose());
   };
@@ -2147,6 +2835,7 @@ export function createGirlModel(maxAnisotropy = 4): GirlRig {
     leftThumb: leftArmRig.thumbPivot,
     rightThumb: rightArmRig.thumbPivot,
     blushMat,
+    lipMat,
     leftJhumka,
     rightJhumka,
     realLookAccessories,
@@ -2160,6 +2849,14 @@ export function createGirlModel(maxAnisotropy = 4): GirlRig {
     rightBangles: rightArmRig.banglesGroup,
     leftPayal: payalGroups[0],
     rightPayal: payalGroups[1],
+    bareFootGroups,
+    rosesBootGroups,
+    rosesForearmSleeves,
+    rosesPantsGroup,
+    rosesCoatGroup,
+    rosesHairBack,
+    rosesAccessories,
+    rosesBouquetGroup,
     studioAccessories,
     girlfriendAccessories,
     studioHairBack,
@@ -2177,6 +2874,9 @@ export function createGirlModel(maxAnisotropy = 4): GirlRig {
     blouseTexture,
     sareeTexture,
     palluTexture,
+    rosesTurtleneckTexture,
+    rosesCoatTexture,
+    rosesPantsTexture,
     audioRing,
     audioRingMat,
     dispose,

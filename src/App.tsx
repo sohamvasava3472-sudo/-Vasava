@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   Camera,
@@ -8,21 +8,30 @@ import {
   ExternalLink,
   Film,
   Headphones,
+  ImagePlus,
   MessageSquare,
   Mic,
   MicOff,
+  Moon,
+  Pencil,
   Phone,
   PhoneOff,
   PictureInPicture2,
+  Power,
   Radio,
   RotateCcw,
+  Server,
   SlidersHorizontal,
   Smartphone,
+  Sparkles,
   SwitchCamera,
+  Trash2,
   Volume2,
   Waves,
   X,
 } from "lucide-react";
+import mahiPortraitImg from "./assets/images/mahi_portrait_1796442894445.jpg";
+import mahiGirlfriendLookImg from "./assets/images/mahi_girlfriend_look_1796443420009.jpg";
 import { AcousticStageCanvas } from "./components/AcousticStageCanvas";
 import { ConversationTranscript } from "./components/ConversationTranscript";
 import {
@@ -30,7 +39,16 @@ import {
   FILM_CATALOG,
   type FilmId,
 } from "./components/FilmStagePlayer";
-import { Mahi3DStage } from "./components/Mahi3DStage";
+import {
+  FreeAiStudio,
+  type ExternalAiMediaRequest,
+  type ExternalPhotoEditRequest,
+} from "./components/FreeAiStudio";
+import {
+  FreeProxyStudio,
+  type ExternalProxyRequest,
+} from "./components/FreeProxyStudio";
+import { Maya3DStage } from "./components/Maya3DStage";
 import { PhoneAppLauncher } from "./components/PhoneAppLauncher";
 import {
   OfflineIndicator,
@@ -48,15 +66,17 @@ import { useFloatingMiniWindow } from "./hooks/useFloatingMiniWindow";
 import { usePWAInstall } from "./hooks/usePWAInstall";
 import {
   SENSITIVITY_THRESHOLDS,
-  useMahiLiveSession,
+  useMayaLiveSession,
   type ComposeMessageRequest,
-  type MahiLanguage,
-  type MahiVibe,
-  type MahiVoice,
+  type CreateAiMediaRequest,
+  type MayaLanguage,
+  type MayaVibe,
+  type MayaVoice,
+  type OpenProxyStudioRequest,
   type SessionPhase,
   type VoiceTriggerSensitivity,
   type WakeWordMode,
-} from "./hooks/useMahiLiveSession";
+} from "./hooks/useMayaLiveSession";
 import {
   DEFAULT_PHONE_APPS,
   buildComposeMessageLinks,
@@ -73,7 +93,7 @@ import type {
   Stage3DMode,
 } from "./three/createJarvisHologram";
 
-type GirlModelId = "real" | "roses" | "studio" | "girlfriend";
+type GirlModelId = "real" | "roses" | "studio" | "girlfriend" | "custom";
 
 interface GirlModelOption {
   id: GirlModelId;
@@ -87,30 +107,30 @@ const GIRL_MODELS: GirlModelOption[] = [
     id: "real",
     label: "रियल ह्यूमन",
     src: "/assets/aistudio/IMG_27dda3ea-a10b-40c1-9b22-770f2198957c_8385980d.jpg",
-    alt: "आसमानी कुर्ती, झुमके और बिंदी में माही की रियल ह्यूमन छवि",
+    alt: "आसमानी कुर्ती, झुमके और बिंदी में माया की रियल ह्यूमन छवि",
   },
   {
     id: "roses",
     label: "गुलाब एनीमे",
     src: "/assets/aistudio/IMG_d340ea4a-c6ca-431e-b2ad-cd2f423fe5dc_5f886af6.jpg",
-    alt: "क्रीम कोट में लाल गुलाब लिए माही का एनीमे चित्र",
+    alt: "क्रीम कोट में लाल गुलाब लिए माया का एनीमे चित्र",
   },
   {
     id: "studio",
     label: "स्टूडियो गर्ल",
-    src: "/src/assets/images/mahi_portrait_1796442894445.jpg",
-    alt: "स्टूडियो हेडफ़ोन पहने माही का पोर्ट्रेट",
+    src: mahiPortraitImg,
+    alt: "स्टूडियो हेडफ़ोन पहने माया का पोर्ट्रेट",
   },
   {
     id: "girlfriend",
     label: "क्यूट गर्लफ्रेंड",
-    src: "/src/assets/images/mahi_girlfriend_look_1796443420009.jpg",
-    alt: "स्वेटर में मुस्कुराती हुई माही का प्यारा पोर्ट्रेट",
+    src: mahiGirlfriendLookImg,
+    alt: "स्वेटर में मुस्कुराती हुई माया का प्यारा पोर्ट्रेट",
   },
 ];
 
 interface VibeOption {
-  id: MahiVibe;
+  id: MayaVibe;
   label: string;
   summary: string;
 }
@@ -151,8 +171,8 @@ const CONVERSATION_SPARKS: ConversationSpark[] = [
   {
     id: "excuse",
     category: "डेली रोस्ट",
-    prompt: "माही, आज सुबह चार बार अलार्म बंद करने का मेरा बहाना कैसा लगा?",
-    angle: "माही की मज़ेदार टाइमिंग और चुलबुले वन-लाइनर्स आज़माएं।",
+    prompt: "माया, आज सुबह चार बार अलार्म बंद करने का मेरा बहाना कैसा लगा?",
+    angle: "माया की मज़ेदार टाइमिंग और चुलबुले वन-लाइनर्स आज़माएं।",
   },
   {
     id: "debate",
@@ -169,7 +189,7 @@ const CONVERSATION_SPARKS: ConversationSpark[] = [
   {
     id: "cute-checkin",
     category: "प्यारी गपशप",
-    prompt: "सुनो माही, आज दिन बहुत थकाने वाला था — मेरा मूड अच्छा करो ना।",
+    prompt: "सुनो माया, आज दिन बहुत थकाने वाला था — मेरा मूड अच्छा करो ना।",
     angle: "क्यूट गर्लफ्रेंड अंदाज़ में मीठी बातें और अपनापन सुनें।",
   },
 ];
@@ -189,7 +209,7 @@ function getPhaseLabel(
 ): string {
   if (isTestingMic) return "माइक जांच चालू";
   if (phase === "idle" && isVoiceTriggerArmed) {
-    return isWakeWordListening ? "“माही” बोलने का इंतज़ार" : "वॉइस फ़िल्टर चालू";
+    return isWakeWordListening ? "“माया” बोलने का इंतज़ार" : "वॉइस फ़िल्टर चालू";
   }
   switch (phase) {
     case "connecting":
@@ -197,7 +217,7 @@ function getPhaseLabel(
     case "listening":
       return isMuted ? "माइक म्यूट है" : "आपकी आवाज़ सुन रही है";
     case "speaking":
-      return "माही बोल रही है";
+      return "माया बोल रही है";
     case "error":
       return "कनेक्शन में समस्या";
     default:
@@ -209,44 +229,93 @@ interface PendingAppLaunch extends ResolvedAppLaunch {
   query?: string;
 }
 
-const STORAGE_ALLOW_APPS_KEY = "mahi_allow_phone_apps";
-const STORAGE_CUSTOM_APPS_KEY = "mahi_custom_phone_apps";
-const STORAGE_CONTACTS_KEY = "mahi_phone_contacts";
-const STORAGE_DIRECT_START_KEY = "mahi_direct_start_on_open";
-const STORAGE_AUTO_SPEAK_KEY = "mahi_auto_start_on_speak";
-const STORAGE_WAKE_MODE_KEY = "mahi_wake_word_mode";
-const STORAGE_BACKGROUND_LISTEN_KEY = "mahi_background_listen";
-const STORAGE_BG_NOTIFY_KEY = "mahi_bg_notifications";
-const STORAGE_VOICE_KEY = "mahi_voice";
-const STORAGE_LANGUAGE_KEY = "mahi_language";
-const STORAGE_ACCENT_COLOR_KEY = "mahi_accent_color";
-const STORAGE_STAGE3D_MODE_KEY = "mahi_stage_3d_mode_v2";
-const STORAGE_ANIM_PRESET_KEY = "mahi_3d_anim_preset";
-const STORAGE_ANIM_SPEED_KEY = "mahi_3d_anim_speed";
-const STORAGE_KEEP_AWAKE_KEY = "mahi_keep_screen_awake";
-const STORAGE_MIC_ID_KEY = "mahi_mic_device_id";
-const STORAGE_CAMERA_ID_KEY = "mahi_camera_device_id";
-const STORAGE_AUTO_CAMERA_KEY = "mahi_auto_camera_on_call";
-const STORAGE_SPEAKER_ID_KEY = "mahi_speaker_device_id";
-const STORAGE_SPEAKER_VOL_KEY = "mahi_speaker_volume";
+const STORAGE_ALLOW_APPS_KEY = "maya_allow_phone_apps";
+const STORAGE_CUSTOM_APPS_KEY = "maya_custom_phone_apps";
+const STORAGE_CONTACTS_KEY = "maya_phone_contacts";
+const STORAGE_DIRECT_START_KEY = "maya_direct_start_on_open";
+const STORAGE_AUTO_SPEAK_KEY = "maya_auto_start_on_speak";
+const STORAGE_WAKE_MODE_KEY = "maya_wake_word_mode";
+const STORAGE_BACKGROUND_LISTEN_KEY = "maya_background_listen";
+const STORAGE_BG_NOTIFY_KEY = "maya_bg_notifications";
+const STORAGE_VOICE_KEY = "maya_voice";
+const STORAGE_LANGUAGE_KEY = "maya_language";
+const STORAGE_ACCENT_COLOR_KEY = "maya_accent_color";
+const STORAGE_STAGE3D_MODE_KEY = "maya_stage_3d_mode_v2";
+const STORAGE_ANIM_PRESET_KEY = "maya_3d_anim_preset";
+const STORAGE_ANIM_SPEED_KEY = "maya_3d_anim_speed";
+const STORAGE_KEEP_AWAKE_KEY = "maya_keep_screen_awake";
+const STORAGE_MIC_ID_KEY = "maya_mic_device_id";
+const STORAGE_CAMERA_ID_KEY = "maya_camera_device_id";
+const STORAGE_AUTO_CAMERA_KEY = "maya_auto_camera_on_call";
+const STORAGE_SPEAKER_ID_KEY = "maya_speaker_device_id";
+const STORAGE_SPEAKER_VOL_KEY = "maya_speaker_volume";
+const STORAGE_MODEL_LOOK_KEY = "maya_model_look";
+const STORAGE_CUSTOM_MODEL_IMAGE_KEY = "maya_custom_model_image";
+
+async function compressImageFileToDataUrl(file: File): Promise<string> {
+  const loadFromSrc = (src: string) =>
+    new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("Image load failed"));
+      el.src = src;
+    });
+
+  let objectUrl: string | null = null;
+  try {
+    let img: HTMLImageElement;
+    try {
+      objectUrl = URL.createObjectURL(file);
+      img = await loadFromSrc(objectUrl);
+    } catch {
+      const rawDataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () =>
+          typeof reader.result === "string"
+            ? resolve(reader.result)
+            : reject(new Error("Read failed"));
+        reader.onerror = () => reject(new Error("Read failed"));
+        reader.readAsDataURL(file);
+      });
+      img = await loadFromSrc(rawDataUrl);
+    }
+
+    const maxSide = 1024;
+    const scale = Math.min(1, maxSide / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+    const width = Math.max(1, Math.round((img.naturalWidth || maxSide) * scale));
+    const height = Math.max(1, Math.round((img.naturalHeight || maxSide) * scale));
+
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Canvas unavailable");
+    ctx.drawImage(img, 0, 0, width, height);
+    return canvas.toDataURL("image/jpeg", 0.82);
+  } finally {
+    if (objectUrl) {
+      URL.revokeObjectURL(objectUrl);
+    }
+  }
+}
 
 export default function App() {
-  const [voice, setVoice] = useState<MahiVoice>(() => {
+  const [voice, setVoice] = useState<MayaVoice>(() => {
     try {
       const saved = window.localStorage.getItem(STORAGE_VOICE_KEY);
       if (saved && ALL_VOICE_OPTIONS.some((v) => v.id === saved)) {
-        return saved as MahiVoice;
+        return saved as MayaVoice;
       }
     } catch {
       // Ignore
     }
     return "Aoede";
   });
-  const [language, setLanguage] = useState<MahiLanguage>(() => {
+  const [language, setLanguage] = useState<MayaLanguage>(() => {
     try {
       const saved = window.localStorage.getItem(STORAGE_LANGUAGE_KEY);
       if (saved && LANGUAGE_OPTIONS.some((l) => l.id === saved)) {
-        return saved as MahiLanguage;
+        return saved as MayaLanguage;
       }
     } catch {
       // Ignore
@@ -298,7 +367,7 @@ export default function App() {
     }
     return 1;
   });
-  const [vibe, setVibe] = useState<MahiVibe>("sass");
+  const [vibe, setVibe] = useState<MayaVibe>("sass");
   const [echoCancellation, setEchoCancellation] = useState(true);
   const [autoStartOnSpeak, setAutoStartOnSpeak] = useState<boolean>(() => {
     try {
@@ -440,12 +509,48 @@ export default function App() {
     useState<ComposedMessageAction | null>(null);
   const [copiedComposedId, setCopiedComposedId] = useState<string | null>(null);
   const [activeSparkId, setActiveSparkId] = useState<string>(CONVERSATION_SPARKS[0].id);
-  const [modelLook, setModelLook] = useState<GirlModelId>("real");
-  const [stageView, setStageView] = useState<"3d" | "camera" | "2d" | "film">("3d");
-  const [activeFilm, setActiveFilm] = useState<FilmId>("mahi-film");
+  const [customModelImage, setCustomModelImage] = useState<string | null>(() => {
+    try {
+      const saved = window.localStorage.getItem(STORAGE_CUSTOM_MODEL_IMAGE_KEY);
+      return saved && saved.startsWith("data:image/") ? saved : null;
+    } catch {
+      return null;
+    }
+  });
+  const [modelLook, setModelLook] = useState<GirlModelId>(() => {
+    try {
+      const saved = window.localStorage.getItem(STORAGE_MODEL_LOOK_KEY);
+      if (
+        saved === "real" ||
+        saved === "roses" ||
+        saved === "studio" ||
+        saved === "girlfriend" ||
+        saved === "custom"
+      ) {
+        return saved;
+      }
+    } catch {
+      // Ignore
+    }
+    return "real";
+  });
+  const [customImageError, setCustomImageError] = useState<string | null>(null);
+  const customImageInputRef = useRef<HTMLInputElement | null>(null);
+  const [stageView, setStageView] = useState<
+    "3d" | "camera" | "creative" | "proxy" | "2d" | "film"
+  >("3d");
+  const [pendingAiMediaRequest, setPendingAiMediaRequest] =
+    useState<ExternalAiMediaRequest | null>(null);
+  const [pendingEditPhotoRequest, setPendingEditPhotoRequest] =
+    useState<ExternalPhotoEditRequest | null>(null);
+  const [pendingProxyRequest, setPendingProxyRequest] =
+    useState<ExternalProxyRequest | null>(null);
+  const [activeFilm, setActiveFilm] = useState<FilmId>("maya-film");
   const [portraitFailed, setPortraitFailed] = useState(false);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [serverHasKey, setServerHasKey] = useState<boolean | null>(null);
+  const [isStandbyScreen, setIsStandbyScreen] = useState(false);
+  const stopCameraRef = useRef<() => void>(() => {});
 
   const allPhoneApps = useMemo(
     () => [...customApps, ...DEFAULT_PHONE_APPS],
@@ -540,6 +645,59 @@ export default function App() {
     [allowAppLaunch, contacts]
   );
 
+  const handleCreateAiMediaRequest = useCallback(
+    (payload: CreateAiMediaRequest) => {
+      setStageView("creative");
+      setPendingAiMediaRequest({
+        id: `ai-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        mediaType: payload.mediaType,
+        prompt: payload.prompt,
+        aspectRatio: payload.aspectRatio,
+      });
+    },
+    []
+  );
+
+  const handleDeviceStandbyRequest = useCallback(
+    (mode: "standby" | "wake") => {
+      if (mode === "standby") {
+        stopCameraRef.current();
+        setIsStandbyScreen(true);
+        try {
+          const win = window as unknown as {
+            AndroidBridge?: { lockScreen?: () => void; sleepDevice?: () => void };
+            MayaNative?: { lockScreen?: () => void; sleepDevice?: () => void };
+          };
+          win.AndroidBridge?.lockScreen?.();
+          win.AndroidBridge?.sleepDevice?.();
+          win.MayaNative?.lockScreen?.();
+          win.MayaNative?.sleepDevice?.();
+        } catch {
+          // Ignore if no native Android bridge is present
+        }
+      } else {
+        setIsStandbyScreen(false);
+      }
+    },
+    []
+  );
+
+  const handleWakeActivated = useCallback(() => {
+    setIsStandbyScreen(false);
+  }, []);
+
+  const handleOpenProxyStudioRequest = useCallback(
+    (payload: OpenProxyStudioRequest) => {
+      setStageView("proxy");
+      setPendingProxyRequest({
+        id: `proxy-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        mode: payload.mode,
+        targetUrl: payload.targetUrl,
+      });
+    },
+    []
+  );
+
   const {
     phase,
     isMuted,
@@ -561,6 +719,7 @@ export default function App() {
     outputAnalyserRef,
     startSession,
     stopSession,
+    enterStandbyMode,
     toggleMute,
     unlockAudio,
     stopPlaybackQueue,
@@ -575,7 +734,7 @@ export default function App() {
     sendTextMessage,
     clearTranscript,
     clearError,
-  } = useMahiLiveSession({
+  } = useMayaLiveSession({
     voice,
     vibe,
     language,
@@ -591,10 +750,15 @@ export default function App() {
     sensitivity,
     allowAppLaunch,
     directStartOnOpen,
+    isStandbyActive: isStandbyScreen,
     contactsSummary,
     onOpenAppRequest: handleOpenAppRequest,
     onCallContactRequest: handleCallContactRequest,
     onComposeMessageRequest: handleComposeMessageRequest,
+    onCreateAiMediaRequest: handleCreateAiMediaRequest,
+    onDeviceStandbyRequest: handleDeviceStandbyRequest,
+    onOpenProxyStudioRequest: handleOpenProxyStudioRequest,
+    onWakeActivated: handleWakeActivated,
   });
 
   const handleCameraIdPersist = useCallback((id: string) => {
@@ -627,6 +791,7 @@ export default function App() {
     isLiveReady: phase === "listening" || phase === "speaking",
     onSendVideoFrame: sendVideoFrame,
   });
+  stopCameraRef.current = stopCamera;
 
   const handleCameraDeviceChange = (id: string) => {
     handleCameraIdPersist(id);
@@ -655,7 +820,64 @@ export default function App() {
   const isLive = phase === "connecting" || phase === "listening" || phase === "speaking";
   const accentTextColor = getContrastTextColor(accentColor);
 
+  const bgImageRef = useRef<HTMLImageElement | null>(null);
+  const bgInputLevelRef = useRef(0);
+  bgInputLevelRef.current = isMuted ? 0 : inputLevel;
+
+  useEffect(() => {
+    const img = bgImageRef.current;
+    if (!img) return;
+
+    const motionQuery = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    if (motionQuery?.matches) {
+      img.style.transform = "translate3d(0px, 0px, 0) scale(1.04)";
+      img.style.opacity = "0.35";
+      return;
+    }
+
+    let rafId = 0;
+    let lastTime = performance.now();
+    let smoothedLevel = 0;
+    let driftPhase = 0;
+
+    const tick = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      lastTime = now;
+
+      const targetLevel = Math.min(1, Math.max(0, bgInputLevelRef.current));
+      const smoothingRate = targetLevel > smoothedLevel ? 8.5 : 2.8;
+      const alpha = 1 - Math.exp(-smoothingRate * dt);
+      smoothedLevel += (targetLevel - smoothedLevel) * alpha;
+
+      driftPhase += dt * (0.55 + smoothedLevel * 1.4);
+
+      const scrollOffset = Math.min(6, (window.scrollY || 0) * 0.006);
+      const translateX = Math.sin(driftPhase) * (2.5 + smoothedLevel * 5.5);
+      const translateY =
+        Math.cos(driftPhase * 0.78) * (2 + smoothedLevel * 4.5) -
+        smoothedLevel * 3.5 -
+        scrollOffset;
+      const scale =
+        1.07 + Math.sin(driftPhase * 0.5) * 0.004 + smoothedLevel * 0.032;
+      const opacity = 0.35 + smoothedLevel * 0.07;
+
+      const el = bgImageRef.current;
+      if (el) {
+        el.style.transform = `translate3d(${translateX.toFixed(2)}px, ${translateY.toFixed(2)}px, 0) scale(${scale.toFixed(4)})`;
+        el.style.opacity = opacity.toFixed(3);
+      }
+
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+    };
+  }, []);
+
   const handlePrimaryAction = () => {
+    setIsStandbyScreen(false);
     if (isLive && needsAudioUnlock) {
       void unlockAudio();
       return;
@@ -670,8 +892,8 @@ export default function App() {
     }
   };
 
-  const latestMahiReplyText = useMemo(() => {
-    const last = [...transcript].reverse().find((item) => item.speaker === "mahi");
+  const latestMayaReplyText = useMemo(() => {
+    const last = [...transcript].reverse().find((item) => item.speaker === "maya");
     return last?.text ?? "";
   }, [transcript]);
 
@@ -681,7 +903,7 @@ export default function App() {
     isVoiceTriggerArmed,
     isWakeWordListening,
     accentColor,
-    latestReplyText: latestMahiReplyText,
+    latestReplyText: latestMayaReplyText,
     onToggleMute: toggleMute,
     onStartOrStop: handlePrimaryAction,
   });
@@ -694,14 +916,14 @@ export default function App() {
     }
   };
 
-  const handleVibeChange = (nextVibe: MahiVibe) => {
+  const handleVibeChange = (nextVibe: MayaVibe) => {
     setVibe(nextVibe);
     if (phase === "listening" || phase === "speaking") {
       updateLiveVibe(nextVibe);
     }
   };
 
-  const handleVoiceChange = (nextVoice: MahiVoice) => {
+  const handleVoiceChange = (nextVoice: MayaVoice) => {
     setVoice(nextVoice);
     try {
       window.localStorage.setItem(STORAGE_VOICE_KEY, nextVoice);
@@ -716,7 +938,7 @@ export default function App() {
     }
   };
 
-  const handleLanguageChange = (nextLang: MahiLanguage) => {
+  const handleLanguageChange = (nextLang: MayaLanguage) => {
     setLanguage(nextLang);
     try {
       window.localStorage.setItem(STORAGE_LANGUAGE_KEY, nextLang);
@@ -958,8 +1180,94 @@ export default function App() {
     LANGUAGE_OPTIONS.find((l) => l.id === language) ?? LANGUAGE_OPTIONS[0];
   const selectedSpark =
     CONVERSATION_SPARKS.find((s) => s.id === activeSparkId) ?? CONVERSATION_SPARKS[0];
+  const girlModels = useMemo<GirlModelOption[]>(() => {
+    if (!customModelImage) return GIRL_MODELS;
+    return [
+      ...GIRL_MODELS,
+      {
+        id: "custom",
+        label: "आपकी फ़ोटो",
+        src: customModelImage,
+        alt: "माया के लिए जोड़ी गई आपकी फ़ोटो",
+      },
+    ];
+  }, [customModelImage]);
   const activeModel =
-    GIRL_MODELS.find((m) => m.id === modelLook) ?? GIRL_MODELS[0];
+    girlModels.find((m) => m.id === modelLook) ?? girlModels[0];
+
+  const handleSelectModelLook = (nextLook: GirlModelId) => {
+    setModelLook(nextLook);
+    setPortraitFailed(false);
+    try {
+      window.localStorage.setItem(STORAGE_MODEL_LOOK_KEY, nextLook);
+    } catch {
+      // Ignore
+    }
+    setStageView(nextLook === "custom" ? "2d" : "3d");
+  };
+
+  const handleCustomImageUpload = async (
+    event: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      setCustomImageError("कृपया केवल इमेज फ़ाइल (JPG/PNG/WEBP) चुनें।");
+      return;
+    }
+    setCustomImageError(null);
+    try {
+      const dataUrl = await compressImageFileToDataUrl(file);
+      window.localStorage.setItem(STORAGE_CUSTOM_MODEL_IMAGE_KEY, dataUrl);
+      window.localStorage.setItem(STORAGE_MODEL_LOOK_KEY, "custom");
+      setCustomModelImage(dataUrl);
+      setModelLook("custom");
+      setPortraitFailed(false);
+      setStageView("2d");
+    } catch {
+      setCustomImageError("फ़ोटो जोड़ने में समस्या आई। कृपया कोई दूसरी फ़ोटो चुनें।");
+    }
+  };
+
+  const handleRemoveCustomImage = () => {
+    setCustomModelImage(null);
+    setCustomImageError(null);
+    try {
+      window.localStorage.removeItem(STORAGE_CUSTOM_MODEL_IMAGE_KEY);
+      if (modelLook === "custom") {
+        window.localStorage.setItem(STORAGE_MODEL_LOOK_KEY, "real");
+      }
+    } catch {
+      // Ignore
+    }
+    if (modelLook === "custom") {
+      setModelLook("real");
+      setPortraitFailed(false);
+    }
+  };
+
+  const handleOpenPhotoEditor = () => {
+    setStageView("creative");
+    setPendingEditPhotoRequest({
+      id: `edit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      src: activeModel.src,
+      title: activeModel.label,
+    });
+  };
+
+  const handleApplyEditedPhoto = useCallback((dataUrl: string) => {
+    setCustomImageError(null);
+    setCustomModelImage(dataUrl);
+    setModelLook("custom");
+    setPortraitFailed(false);
+    try {
+      window.localStorage.setItem(STORAGE_CUSTOM_MODEL_IMAGE_KEY, dataUrl);
+      window.localStorage.setItem(STORAGE_MODEL_LOOK_KEY, "custom");
+    } catch {
+      // Ignore storage quota errors cleanly
+    }
+  }, []);
   const phaseLabel = getPhaseLabel(
     phase,
     isMuted,
@@ -977,9 +1285,10 @@ export default function App() {
         className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
       >
         <img
+          ref={bgImageRef}
           src={activeModel.src}
           alt=""
-          className="h-full w-full object-cover object-top opacity-35 scale-[1.02]"
+          className="h-full w-full object-cover object-top opacity-35 scale-[1.07] will-change-transform"
         />
         <div className="absolute inset-0 bg-gradient-to-b from-[#0C0C0F]/70 via-[#0C0C0F]/75 to-[#0C0C0F]/95" />
       </div>
@@ -991,7 +1300,7 @@ export default function App() {
             href="#voice-stage"
             className="font-display text-xl font-bold tracking-tight text-[#F4F3F0] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF5A36] rounded-sm"
           >
-            माही
+            माया
           </a>
 
           <nav
@@ -1112,7 +1421,7 @@ export default function App() {
                     <>
                       <span aria-hidden="true">·</span>
                       <span className="text-[#86EFAC]">
-                        {isLive ? "माही कैमरे से देख रही है" : "कैमरा चालू"}
+                        {isLive ? "माया कैमरे से देख रही है" : "कैमरा चालू"}
                       </span>
                     </>
                   )}
@@ -1122,16 +1431,16 @@ export default function App() {
                   className="font-display text-3xl md:text-4xl font-bold tracking-tight text-[#F4F3F0] leading-[1.12]"
                   style={{ textWrap: "balance" }}
                 >
-                  सीधे बोलें या लिखें। माही जार्विस 3D में जवाब देगी।
+                  सीधे बोलें या लिखें। माया जार्विस 3D में जवाब देगी।
                 </h1>
               </div>
 
-              <div className="flex items-center gap-4 shrink-0">
-                <div className="grid grid-cols-4 gap-1 p-1 bg-[#0C0C0F] rounded-lg border border-white/8">
+              <div className="flex flex-wrap items-center gap-3 sm:gap-4 shrink-0">
+                <div className="flex flex-wrap items-center gap-1 p-1 bg-[#0C0C0F] rounded-lg border border-white/8">
                   <button
                     type="button"
                     onClick={() => setStageView("3d")}
-                    className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                    className={`px-2 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
                       stageView === "3d"
                         ? "font-semibold"
                         : "text-[#A3A19B] hover:text-[#F4F3F0]"
@@ -1152,7 +1461,7 @@ export default function App() {
                         void startCamera();
                       }
                     }}
-                    className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                    className={`px-2 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
                       stageView === "camera"
                         ? "font-semibold"
                         : "text-[#A3A19B] hover:text-[#F4F3F0]"
@@ -1167,8 +1476,40 @@ export default function App() {
                   </button>
                   <button
                     type="button"
+                    onClick={() => setStageView("creative")}
+                    className={`px-2 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                      stageView === "creative"
+                        ? "font-semibold"
+                        : "text-[#A3A19B] hover:text-[#F4F3F0]"
+                    }`}
+                    style={
+                      stageView === "creative"
+                        ? { backgroundColor: accentColor, color: accentTextColor }
+                        : undefined
+                    }
+                  >
+                    AI फ़ोटो/वीडियो
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStageView("proxy")}
+                    className={`px-2 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                      stageView === "proxy"
+                        ? "font-semibold"
+                        : "text-[#A3A19B] hover:text-[#F4F3F0]"
+                    }`}
+                    style={
+                      stageView === "proxy"
+                        ? { backgroundColor: accentColor, color: accentTextColor }
+                        : undefined
+                    }
+                  >
+                    प्रॉक्सी व FF
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => setStageView("film")}
-                    className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                    className={`px-2 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
                       stageView === "film"
                         ? "font-semibold"
                         : "text-[#A3A19B] hover:text-[#F4F3F0]"
@@ -1184,7 +1525,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setStageView("2d")}
-                    className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                    className={`px-2 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
                       stageView === "2d"
                         ? "font-semibold"
                         : "text-[#A3A19B] hover:text-[#F4F3F0]"
@@ -1208,9 +1549,24 @@ export default function App() {
               </div>
             </div>
 
-            {/* Interactive Film / Full Human 3D Mahi / Jarvis Hologram Stage */}
+            {/* Interactive Film / Full Human 3D Maya / Free AI Creative / Proxy / Jarvis Hologram Stage */}
             <div className="relative h-[380px] sm:h-[440px] w-full rounded-lg bg-[#0C0C0F] border border-white/8 overflow-hidden flex items-center justify-center">
-              {stageView === "film" ? (
+              {stageView === "creative" ? (
+                <FreeAiStudio
+                  accentColor={accentColor}
+                  accentTextColor={accentTextColor}
+                  externalRequest={pendingAiMediaRequest}
+                  activeModelSrc={activeModel.src}
+                  externalEditPhoto={pendingEditPhotoRequest}
+                  onApplyEditedPhoto={handleApplyEditedPhoto}
+                />
+              ) : stageView === "proxy" ? (
+                <FreeProxyStudio
+                  accentColor={accentColor}
+                  accentTextColor={accentTextColor}
+                  externalRequest={pendingProxyRequest}
+                />
+              ) : stageView === "film" ? (
                 <FilmStagePlayer
                   activeFilm={activeFilm}
                   onSelectFilm={setActiveFilm}
@@ -1238,7 +1594,7 @@ export default function App() {
                         />
                         <span>
                           {isLive
-                            ? "माही लाइव आपको देख और महसूस कर रही है"
+                            ? "माया लाइव आपको देख और महसूस कर रही है"
                             : "कैमरा चालू है — अब बात शुरू करें दबाएं"}
                         </span>
                       </span>
@@ -1274,10 +1630,10 @@ export default function App() {
                     </div>
                     <div className="space-y-1.5">
                       <h3 className="font-display text-lg font-bold text-[#F4F3F0]">
-                        माही का लाइव कैमरा विज़न
+                        माया का लाइव कैमरा विज़न
                       </h3>
                       <p className="text-xs text-[#A3A19B] leading-relaxed">
-                        कैमरा परमिशन दें ताकि माही आपको और आपके आसपास की गतिविधियों को लाइव देख सके और तुरंत प्रतिक्रिया दे सके।
+                        कैमरा परमिशन दें ताकि माया आपको और आपके आसपास की गतिविधियों को लाइव देख सके और तुरंत प्रतिक्रिया दे सके।
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center justify-center gap-2.5">
@@ -1304,16 +1660,10 @@ export default function App() {
                   </div>
                 )
               ) : stageView === "3d" ? (
-                <Mahi3DStage
+                <Maya3DStage
                   phase={phase}
                   vibe={vibe}
-                  modelLook={
-                    modelLook === "studio"
-                      ? "studio"
-                      : modelLook === "girlfriend"
-                      ? "girlfriend"
-                      : "real"
-                  }
+                  modelLook={modelLook === "custom" ? "real" : modelLook}
                   stage3dMode={stage3dMode}
                   animationPreset={animationPreset}
                   animationSpeed={animationSpeed}
@@ -1323,7 +1673,7 @@ export default function App() {
                   isMuted={isMuted}
                   isCameraOn={isCameraOn}
                   presence={presence}
-                  latestReplyText={latestMahiReplyText}
+                  latestReplyText={latestMayaReplyText}
                   fallbackPortraitSrc={activeModel.src}
                   fallbackPortraitAlt={activeModel.alt}
                   onChangeStage3dMode={handleStage3dModeChange}
@@ -1410,36 +1760,48 @@ export default function App() {
                     onClick={() => setStageView("camera")}
                     className="absolute bottom-1 inset-x-1.5 rounded bg-black/65 px-1.5 py-0.5 text-[10px] font-medium text-white truncate text-center cursor-pointer hover:bg-black/85"
                   >
-                    {isLive ? "माही देख रही है" : "कैमरा बड़ा करें"}
+                    {isLive ? "माया देख रही है" : "कैमरा बड़ा करें"}
                   </button>
                 </div>
               )}
 
-              {/* Subtle center voice cue overlay (hidden in film view where film bar owns top) */}
-              {stageView !== "film" && (
-                <div className="pointer-events-none absolute inset-x-0 top-3.5 flex justify-center px-4">
+              {/* Subtle center voice cue overlay (hidden in film, creative, and proxy studio views) */}
+              {stageView !== "film" && stageView !== "creative" && stageView !== "proxy" && (
+                <div className="pointer-events-none absolute inset-x-0 top-3.5 flex flex-col items-center gap-2 px-4 z-20">
                   <p className="text-xs text-[#A3A19B] text-center max-w-md bg-[#0C0C0F]/80 px-3 py-1 rounded-md">
                     {phase === "idle" &&
                       !isTestingMic &&
                       (isVoiceTriggerArmed
                         ? wakeWordMode === "wake-word"
-                          ? "“माही” बोलें — ऐप के बाहर होने पर भी सुनकर तुरंत ऑन हो जाएगी।"
-                          : "वॉइस फ़िल्टर चालू है — सीधे बोलें, माही अपने आप ऑन हो जाएगी।"
+                          ? "“माया” बोलें — ऐप के बाहर होने पर भी सुनकर तुरंत ऑन हो जाएगी।"
+                          : "वॉइस फ़िल्टर चालू है — सीधे बोलें, माया अपने आप ऑन हो जाएगी।"
                         : stageView === "3d"
-                        ? "3D में माही को घुमाकर देखें · बात करने के लिए बात शुरू करें दबाएं।"
+                        ? "3D में माया को घुमाकर देखें · बात करने के लिए बात शुरू करें दबाएं।"
                         : "बात शुरू करें दबाएं और सीधे बोलें या नीचे लिखें।")}
-                    {phase === "connecting" && "माही से लाइव ऑडियो कॉल जुड़ रही है..."}
+                    {phase === "connecting" && "माया से लाइव ऑडियो कॉल जुड़ रही है..."}
                     {phase === "listening" &&
                       (isMuted
                         ? "आपका माइक म्यूट है। बोलने के लिए अनम्यूट करें।"
                         : isCameraOn
                         ? presence.detected
-                          ? "माही की आंखें आपको महसूस कर रही हैं — कुछ भी दिखाएं या दिल की बात कहें।"
+                          ? "माया की आंखें आपको महसूस कर रही हैं — कुछ भी दिखाएं या दिल की बात कहें।"
                           : "माइक और कैमरा चालू है — कुछ भी दिखाएं या पूछें।"
                         : "माइक चालू है। कुछ भी पूछें, मज़ाक करें या बीच में बोलें।")}
-                    {phase === "speaking" && "माही बोल रही है — आप कभी भी बीच में बोल सकते हैं।"}
+                    {phase === "speaking" && "माया बोल रही है — आप कभी भी बीच में बोल सकते हैं।"}
                     {isTestingMic && "माइक जांच चालू है। आवाज़ का स्तर देखने के लिए बोलें।"}
                   </p>
+
+                  {isLive && needsAudioUnlock && (
+                    <button
+                      type="button"
+                      onClick={() => void unlockAudio()}
+                      className="pointer-events-auto inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold shadow-lg cursor-pointer hover:opacity-95"
+                      style={{ backgroundColor: accentColor, color: accentTextColor }}
+                    >
+                      <Volume2 className="h-3.5 w-3.5" />
+                      <span>आवाज़ सुनने के लिए यहाँ टैप करें</span>
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -1476,7 +1838,7 @@ export default function App() {
 
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-xs text-[#A3A19B]">
-                  <span>माही की आवाज़</span>
+                  <span>माया की आवाज़</span>
                   <span className="font-mono tabular-nums">
                     {`${Math.round(outputLevel * 100)}%`}
                   </span>
@@ -1534,7 +1896,7 @@ export default function App() {
               >
                 <span className="flex items-center gap-2 font-medium">
                   <Volume2 className="h-4 w-4 text-[#FF5A36]" />
-                  <span>माही की आवाज़ सुनने के लिए यहाँ टैप करें</span>
+                  <span>माया की आवाज़ सुनने के लिए यहाँ टैप करें</span>
                 </span>
                 <span className="text-xs font-semibold text-[#FF5A36] whitespace-nowrap">
                   आवाज़ चालू करें
@@ -1786,9 +2148,9 @@ export default function App() {
                 <span>
                   {autoStartOnSpeak
                     ? wakeWordMode === "wake-word"
-                      ? "“माही” बोलकर ऑन: चालू"
+                      ? "“माया” बोलकर ऑन: चालू"
                       : "बोलते ही ऑन: चालू"
-                    : "“माही” बोलकर ऑन: बंद"}
+                    : "“माया” बोलकर ऑन: बंद"}
                 </span>
               </button>
 
@@ -1824,6 +2186,40 @@ export default function App() {
                 </span>
               </button>
 
+              <button
+                type="button"
+                onClick={() =>
+                  setStageView((prev) => (prev === "creative" ? "3d" : "creative"))
+                }
+                aria-pressed={stageView === "creative"}
+                className={`inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-sm font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  stageView === "creative"
+                    ? "bg-white/12 text-[#F4F3F0]"
+                    : "bg-white/5 border-white/10 text-[#F4F3F0] hover:bg-white/10"
+                }`}
+                style={stageView === "creative" ? { borderColor: accentColor } : undefined}
+              >
+                <Sparkles className="h-4 w-4" style={{ color: accentColor }} />
+                <span>AI इमेज / वीडियो (फ़्री)</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  setStageView((prev) => (prev === "proxy" ? "3d" : "proxy"))
+                }
+                aria-pressed={stageView === "proxy"}
+                className={`inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-sm font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  stageView === "proxy"
+                    ? "bg-white/12 text-[#F4F3F0]"
+                    : "bg-white/5 border-white/10 text-[#F4F3F0] hover:bg-white/10"
+                }`}
+                style={stageView === "proxy" ? { borderColor: accentColor } : undefined}
+              >
+                <Server className="h-4 w-4" style={{ color: accentColor }} />
+                <span>फ़्री प्रॉक्सी / Free Fire</span>
+              </button>
+
               {floatingMiniWindow.isSupported && (
                 <button
                   type="button"
@@ -1849,6 +2245,15 @@ export default function App() {
                   </span>
                 </button>
               )}
+
+              <button
+                type="button"
+                onClick={() => enterStandbyMode("manual_button")}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-sm font-medium border border-white/10 bg-white/5 text-[#F4F3F0] hover:bg-white/10 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Moon className="h-4 w-4" style={{ color: accentColor }} />
+                <span>स्लीप / बंद</span>
+              </button>
 
               {isLive && (
                 <button
@@ -1878,7 +2283,7 @@ export default function App() {
             </div>
           </div>
 
-          {/* Right 5 Columns: Mahi Persona & Live Voice Configuration */}
+          {/* Right 5 Columns: Maya Persona & Live Voice Configuration */}
           <aside
             id="persona-controls"
             className="lg:col-span-5 bg-[#141419]/82 backdrop-blur-md border border-white/10 rounded-xl p-6 md:p-8 flex flex-col justify-between gap-6"
@@ -1905,7 +2310,7 @@ export default function App() {
                     गर्ल मॉडल · {activeModel.label}
                   </div>
                   <h2 className="font-display text-2xl font-bold tracking-tight text-[#F4F3F0]">
-                    माही से मिलें
+                    माया से मिलें
                   </h2>
                   <p className="text-sm text-[#B8B5AE] leading-relaxed">
                     हाज़िरजवाब, आत्मविश्वासी और बिल्कुल अलग अंदाज़। तेज़ वन-लाइनर्स, प्यारी छेड़छाड़ और सिर्फ़ हिंदी में असली बातचीत।
@@ -1914,32 +2319,68 @@ export default function App() {
               </div>
 
               {/* Girl Model Look Switcher */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 bg-[#0C0C0F] rounded-lg border border-white/8">
-                {GIRL_MODELS.map((model) => {
-                  const active = modelLook === model.id;
-                  return (
+              <div className="space-y-2">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 bg-[#0C0C0F] rounded-lg border border-white/8">
+                  {girlModels.map((model) => {
+                    const active = modelLook === model.id;
+                    return (
+                      <button
+                        key={model.id}
+                        type="button"
+                        onClick={() => handleSelectModelLook(model.id)}
+                        className={`px-2 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap truncate cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF5A36] ${
+                          active
+                            ? "bg-white/12 text-[#F4F3F0] font-semibold"
+                            : "text-[#A3A19B] hover:text-[#F4F3F0]"
+                        }`}
+                      >
+                        {model.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    ref={customImageInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => void handleCustomImageUpload(e)}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => customImageInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-white/12 bg-white/5 hover:bg-white/10 text-xs font-medium text-[#F4F3F0] transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <ImagePlus className="h-3.5 w-3.5" style={{ color: accentColor }} />
+                    <span>{customModelImage ? "कस्टम फ़ोटो बदलें" : "फ़ोटो जोड़ें (गैलरी से)"}</span>
+                  </button>
+
+                  {customModelImage && (
                     <button
-                      key={model.id}
                       type="button"
-                      onClick={() => {
-                        setModelLook(model.id);
-                        if (model.id === "roses") {
-                          setStageView("2d");
-                        } else {
-                          setStageView("3d");
-                        }
-                        setPortraitFailed(false);
-                      }}
-                      className={`px-2 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap truncate cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF5A36] ${
-                        active
-                          ? "bg-white/12 text-[#F4F3F0] font-semibold"
-                          : "text-[#A3A19B] hover:text-[#F4F3F0]"
-                      }`}
+                      onClick={handleRemoveCustomImage}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-white/10 bg-[#0C0C0F] hover:bg-[#EF4444]/15 hover:border-[#EF4444]/40 text-xs text-[#A3A19B] hover:text-[#FCA5A5] transition-colors cursor-pointer whitespace-nowrap"
                     >
-                      {model.label}
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>हटाएं</span>
                     </button>
-                  );
-                })}
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleOpenPhotoEditor}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-white/12 bg-white/5 hover:bg-white/10 text-xs font-medium text-[#F4F3F0] transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <Pencil className="h-3.5 w-3.5" style={{ color: accentColor }} />
+                    <span>फ़ोटो एडिट करें</span>
+                  </button>
+                </div>
+
+                {customImageError && (
+                  <p className="text-xs text-[#FCA5A5]">{customImageError}</p>
+                )}
               </div>
             </div>
 
@@ -2128,21 +2569,21 @@ export default function App() {
           />
         </section>
 
-        {/* Mahi Film & Girls Film Showcase */}
+        {/* Maya Film & Girls Film Showcase */}
         <section id="films" className="space-y-5">
           <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/10 pb-4">
             <div className="space-y-1">
               <h2 className="font-display text-2xl font-bold tracking-tight text-[#F4F3F0]">
-                माही फ़िल्म और गर्ल्स फ़िल्म
+                माया फ़िल्म और गर्ल्स फ़िल्म
               </h2>
               <p className="text-sm text-[#A3A19B]">
-                माही की आवाज़ के साथ चलने वाली एनीमेटेड शॉर्ट रील्स। मुख्य स्टेज पर चलाने के लिए किसी फ़िल्म पर क्लिक करें।
+                माया की आवाज़ के साथ चलने वाली एनीमेटेड शॉर्ट रील्स। मुख्य स्टेज पर चलाने के लिए किसी फ़िल्म पर क्लिक करें।
               </p>
             </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {(["mahi-film", "girls-film"] as FilmId[]).map((filmId) => {
+            {(["maya-film", "girls-film"] as FilmId[]).map((filmId) => {
               const film = FILM_CATALOG[filmId];
               const isSelected = stageView === "film" && activeFilm === filmId;
               const coverScene = film.scenes[0];
@@ -2190,8 +2631,8 @@ export default function App() {
                       {film.label}
                     </h3>
                     <p className="text-sm text-[#B8B5AE] leading-relaxed">
-                      {filmId === "mahi-film"
-                        ? "बारिश की शाम कैफ़े की झलक, लाल गुलाब और स्टूडियो की रात माही के साथ।"
+                      {filmId === "maya-film"
+                        ? "बारिश की शाम कैफ़े की झलक, लाल गुलाब और स्टूडियो की रात माया के साथ।"
                         : "छत की रोशनी, सहेलियों की गपशप और सुनहरी शाम के शहर का नज़ारा।"}
                     </p>
                   </div>
@@ -2286,10 +2727,10 @@ export default function App() {
             <div className="space-y-4 lg:pr-6">
               <div className="flex items-center gap-2 text-sm font-semibold text-[#F4F3F0]">
                 <Mic className="h-4 w-4 text-[#FF5A36]" />
-                <span>“माही” वेक-वर्ड व वॉइस फ़िल्टर</span>
+                <span>“माया” वेक-वर्ड व वॉइस फ़िल्टर</span>
               </div>
               <p className="text-sm text-[#A3A19B] leading-relaxed">
-                ऐप से बाहर रहने पर भी “माही” बोलते ही या होम स्क्रीन से खोलते ही माही अपने आप ऑन हो जाए।
+                ऐप से बाहर रहने पर भी “माया” बोलते ही या होम स्क्रीन से खोलते ही माया अपने आप ऑन हो जाए।
               </p>
               <div
                 role="group"
@@ -2298,7 +2739,7 @@ export default function App() {
               >
                 {(
                   [
-                    { id: "wake-word", label: "“माही” बोलकर ऑन" },
+                    { id: "wake-word", label: "“माया” बोलकर ऑन" },
                     { id: "any-speech", label: "कोई भी आवाज़" },
                   ] as const
                 ).map((mode) => {
@@ -2374,7 +2815,7 @@ export default function App() {
                 <span>माइक जांच</span>
               </div>
               <p className="text-sm text-[#A3A19B] leading-relaxed">
-                माही से लाइव कॉल जोड़ने से पहले अपने माइक की आवाज़ स्थानीय रूप से जांचें।
+                माया से लाइव कॉल जोड़ने से पहले अपने माइक की आवाज़ स्थानीय रूप से जांचें।
               </p>
               <button
                 type="button"
@@ -2393,7 +2834,7 @@ export default function App() {
                 <span>इको गार्ड</span>
               </div>
               <p className="text-sm text-[#A3A19B] leading-relaxed">
-                स्पीकर इस्तेमाल करते समय इसे चालू रखें ताकि माही की आवाज़ गूंजे नहीं।
+                स्पीकर इस्तेमाल करते समय इसे चालू रखें ताकि माया की आवाज़ गूंजे नहीं।
               </p>
               <button
                 type="button"
@@ -2425,7 +2866,7 @@ export default function App() {
 
       <footer className="relative z-10 border-t border-white/10 bg-[#0C0C0F]/75 backdrop-blur-md mt-auto">
         <div className="max-w-[1280px] mx-auto px-6 py-5 flex flex-wrap items-center justify-between gap-4 text-xs text-[#A3A19B]">
-          <span>माही हिंदी वॉइस असिस्टेंट</span>
+          <span>माया हिंदी वॉइस असिस्टेंट</span>
           <span>रीयल-टाइम हिंदी वॉइस, बैकग्राउंड सुनना और लिखित चैट</span>
         </div>
       </footer>
@@ -2493,6 +2934,58 @@ export default function App() {
       />
 
       <OfflineIndicator />
+
+      {isStandbyScreen && (
+        <div
+          role="dialog"
+          aria-label="माया स्लीप व स्टैंडबाय स्क्रीन"
+          onClick={() => {
+            setIsStandbyScreen(false);
+            void startSession();
+          }}
+          className="fixed inset-0 z-50 bg-black flex flex-col items-center justify-center px-6 text-center select-none cursor-pointer"
+        >
+          <div className="max-w-sm space-y-5 opacity-75 hover:opacity-100 transition-opacity">
+            <div className="mx-auto h-14 w-14 rounded-full border border-white/15 bg-white/[0.03] flex items-center justify-center">
+              <Moon className="h-6 w-6 text-[#A3A19B]" />
+            </div>
+
+            <div className="space-y-2">
+              <div className="inline-flex items-center gap-2 text-xs text-[#A3A19B]">
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    isVoiceTriggerArmed ? "bg-[#22C55E] animate-pulse" : "bg-[#6E6C66]"
+                  }`}
+                />
+                <span>
+                  {isVoiceTriggerArmed
+                    ? "स्टैंडबाय चालू · होम स्क्रीन पर भी 'माया' सुन रही है"
+                    : "स्लीप / बंद मोड"}
+                </span>
+              </div>
+              <h2 className="font-display text-xl font-semibold text-[#E5E4DF]">
+                माया स्लीप मोड में है
+              </h2>
+              <p className="text-xs text-[#8C8982] leading-relaxed">
+                कॉल व स्क्रीन ऊर्जा सेव मोड में बंद हैं और स्क्रीन लॉक होने के लिए मुक्त है। फिर ऑन करने के लिए सिर्फ़ <strong>“माया”</strong> बोलें या स्क्रीन पर टैप करें।
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setIsStandbyScreen(false);
+                void startSession();
+              }}
+              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg text-sm font-semibold border border-white/20 bg-white/10 text-[#F4F3F0] hover:bg-white/15 cursor-pointer"
+            >
+              <Power className="h-4 w-4" style={{ color: accentColor }} />
+              <span>माया ऑन करें</span>
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

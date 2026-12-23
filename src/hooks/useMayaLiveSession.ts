@@ -5,6 +5,7 @@ import {
   createSilentWavBlobUrl,
   downsampleFloat32,
   float32ToPcm16Base64,
+  pcm24ChunksToWavBlobUrl,
 } from "../lib/audioCodec";
 
 export type SessionPhase =
@@ -14,9 +15,9 @@ export type SessionPhase =
   | "speaking"
   | "error";
 
-export type MahiVibe = "sass" | "roast" | "chill" | "girlfriend";
+export type MayaVibe = "sass" | "roast" | "chill" | "girlfriend";
 
-export type MahiVoice =
+export type MayaVoice =
   | "Aoede"
   | "Kore"
   | "Zephyr"
@@ -26,7 +27,7 @@ export type MahiVoice =
   | "Fenrir"
   | "Orus";
 
-export type MahiLanguage =
+export type MayaLanguage =
   | "hi"
   | "hinglish"
   | "en"
@@ -49,8 +50,8 @@ export const SENSITIVITY_THRESHOLDS: Record<VoiceTriggerSensitivity, number> = {
 const SILENCE_NUDGE_MS = 12000;
 const BARGE_IN_SPEECH_RMS = 0.14;
 
-const MAHI_WAKE_REGEX =
-  /(?:माही|माहे|माहि|मही|माई|सुनो\s*माही|ओ\s*माही|mahi|mahee|maahi|mahii|mahy|mayi|my\s*he)/i;
+const MAYA_WAKE_REGEX =
+  /(?:माया|मायाँ|सुनो\s*माया|ओ\s*माया|maya|maaya|mya)/i;
 
 interface SpeechRecognitionAlternativeLike {
   transcript?: string;
@@ -95,7 +96,7 @@ function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
   return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
 }
 
-function getSpeechRecLang(language: MahiLanguage): string {
+function getSpeechRecLang(language: MayaLanguage): string {
   switch (language) {
     case "en":
       return "en-IN";
@@ -117,7 +118,7 @@ function getSpeechRecLang(language: MahiLanguage): string {
 }
 
 function extractCommandAfterWakeWord(transcript: string): string {
-  const match = MAHI_WAKE_REGEX.exec(transcript);
+  const match = MAYA_WAKE_REGEX.exec(transcript);
   if (!match) return "";
   const after = transcript
     .slice(match.index + match[0].length)
@@ -172,7 +173,7 @@ function computeRms(samples: Float32Array): number {
 
 export interface TranscriptMessage {
   id: string;
-  speaker: "user" | "mahi";
+  speaker: "user" | "maya";
   text: string;
   timestamp: number;
   mode: "voice" | "text";
@@ -192,10 +193,21 @@ export interface ComposeMessageRequest {
   subject?: string;
 }
 
-interface UseMahiLiveOptions {
-  voice: MahiVoice;
-  vibe: MahiVibe;
-  language: MahiLanguage;
+export interface CreateAiMediaRequest {
+  mediaType: "image" | "video";
+  prompt: string;
+  aspectRatio?: "1:1" | "16:9" | "9:16";
+}
+
+export interface OpenProxyStudioRequest {
+  mode?: "create" | "freefire" | "browser";
+  targetUrl?: string;
+}
+
+export interface UseMayaLiveOptions {
+  voice: MayaVoice;
+  vibe: MayaVibe;
+  language: MayaLanguage;
   echoCancellation: boolean;
   autoStartOnSpeak: boolean;
   wakeWordMode?: WakeWordMode;
@@ -208,13 +220,18 @@ interface UseMahiLiveOptions {
   sensitivity: VoiceTriggerSensitivity;
   allowAppLaunch: boolean;
   directStartOnOpen: boolean;
+  isStandbyActive?: boolean;
   contactsSummary?: string;
   onOpenAppRequest?: (appName: string, query?: string) => void;
   onCallContactRequest?: (contactName?: string, phoneNumber?: string) => void;
   onComposeMessageRequest?: (payload: ComposeMessageRequest) => void;
+  onCreateAiMediaRequest?: (payload: CreateAiMediaRequest) => void;
+  onDeviceStandbyRequest?: (mode: "standby" | "wake", reason?: string) => void;
+  onOpenProxyStudioRequest?: (payload: OpenProxyStudioRequest) => void;
+  onWakeActivated?: () => void;
 }
 
-export function useMahiLiveSession({
+export function useMayaLiveSession({
   voice,
   vibe,
   language,
@@ -230,11 +247,16 @@ export function useMahiLiveSession({
   sensitivity,
   allowAppLaunch,
   directStartOnOpen,
+  isStandbyActive = false,
   contactsSummary = "",
   onOpenAppRequest,
   onCallContactRequest,
   onComposeMessageRequest,
-}: UseMahiLiveOptions) {
+  onCreateAiMediaRequest,
+  onDeviceStandbyRequest,
+  onOpenProxyStudioRequest,
+  onWakeActivated,
+}: UseMayaLiveOptions) {
   const [phase, setPhase] = useState<SessionPhase>("idle");
   const [isMuted, setIsMuted] = useState(false);
   const [isTestingMic, setIsTestingMic] = useState(false);
@@ -264,19 +286,26 @@ export function useMahiLiveSession({
   const speakerGainRef = useRef<GainNode | null>(null);
   const speakerMediaDestRef = useRef<MediaStreamAudioDestinationNode | null>(null);
   const speakerAudioRef = useRef<HTMLAudioElement | null>(null);
+  const connectedToDestRef = useRef<boolean>(false);
   const activeSourcesRef = useRef<Set<AudioBufferSourceNode>>(new Set());
   const pendingSuspendedBuffersRef = useRef<AudioBuffer[]>([]);
   const nextStartTimeRef = useRef<number>(0);
 
-  // Background keep-alive audio element
+  // Background keep-alive & unlocked WAV fallback audio elements (mounted hidden in DOM for OS Home Screen persistence)
   const keepAliveAudioRef = useRef<HTMLAudioElement | null>(null);
   const keepAliveUrlRef = useRef<string | null>(null);
+  const bgSpeechAudioRef = useRef<HTMLAudioElement | null>(null);
+  const bgSpeechUnlockedRef = useRef<boolean>(false);
+  const bgSpeechChunksRef = useRef<string[]>([]);
+  const bgSpeechQueueRef = useRef<string[]>([]);
+  const bgSpeechActiveUrlRef = useRef<string | null>(null);
+  const bgSpeechFlushTimerRef = useRef<number | null>(null);
 
   // Transcript streaming refs
   const transcriptRef = useRef<TranscriptMessage[]>([]);
   transcriptRef.current = transcript;
   const activeUserTurnIdRef = useRef<string | null>(null);
-  const activeMahiTurnIdRef = useRef<string | null>(null);
+  const activeMayaTurnIdRef = useRef<string | null>(null);
 
   // Keep-alive & activity tracking
   const lastActivityAtRef = useRef<number>(Date.now());
@@ -351,6 +380,22 @@ export function useMahiLiveSession({
   const onComposeMessageRequestRef = useRef(onComposeMessageRequest);
   onComposeMessageRequestRef.current = onComposeMessageRequest;
 
+  const onCreateAiMediaRequestRef = useRef(onCreateAiMediaRequest);
+  onCreateAiMediaRequestRef.current = onCreateAiMediaRequest;
+
+  const onDeviceStandbyRequestRef = useRef(onDeviceStandbyRequest);
+  onDeviceStandbyRequestRef.current = onDeviceStandbyRequest;
+
+  const onOpenProxyStudioRequestRef = useRef(onOpenProxyStudioRequest);
+  onOpenProxyStudioRequestRef.current = onOpenProxyStudioRequest;
+
+  const onWakeActivatedRef = useRef(onWakeActivated);
+  onWakeActivatedRef.current = onWakeActivated;
+
+  const pendingStandbyRef = useRef<{ reason?: string } | null>(null);
+  const standbySafetyTimerRef = useRef<number | null>(null);
+  const enterStandbyModeRef = useRef<(reason?: string) => void>(() => {});
+
   const notifyInBackground = useCallback((title: string, body: string) => {
     if (!backgroundNotificationsRef.current) return;
     if (document.visibilityState !== "hidden") return;
@@ -361,7 +406,7 @@ export function useMahiLiveSession({
       new Notification(title, {
         body: body.slice(0, 180),
         icon: "/pwa-192x192.png",
-        tag: "mahi-background-update",
+        tag: "maya-background-update",
       });
     } catch {
       // Ignore notification errors on restricted environments
@@ -375,7 +420,7 @@ export function useMahiLiveSession({
 
   const finalizeStreamingTurns = useCallback(() => {
     activeUserTurnIdRef.current = null;
-    activeMahiTurnIdRef.current = null;
+    activeMayaTurnIdRef.current = null;
     setTranscript((prev) => {
       if (!prev.some((m) => m.isStreaming)) return prev;
       return prev.map((m) => (m.isStreaming ? { ...m, isStreaming: false } : m));
@@ -383,12 +428,12 @@ export function useMahiLiveSession({
   }, []);
 
   const appendTranscriptDelta = useCallback(
-    (speaker: "user" | "mahi", delta: string) => {
+    (speaker: "user" | "maya", delta: string) => {
       if (!delta) return;
       const otherTurnRef =
-        speaker === "user" ? activeMahiTurnIdRef : activeUserTurnIdRef;
+        speaker === "user" ? activeMayaTurnIdRef : activeUserTurnIdRef;
       const ownTurnRef =
-        speaker === "user" ? activeUserTurnIdRef : activeMahiTurnIdRef;
+        speaker === "user" ? activeUserTurnIdRef : activeMayaTurnIdRef;
 
       const closingOtherId = otherTurnRef.current;
       otherTurnRef.current = null;
@@ -436,16 +481,229 @@ export function useMahiLiveSession({
     []
   );
 
+  const mountHiddenAudioEl = useCallback((id: string): HTMLAudioElement => {
+    const existing = document.getElementById(id) as HTMLAudioElement | null;
+    if (existing) return existing;
+    const el = document.createElement("audio");
+    el.id = id;
+    el.setAttribute("playsinline", "true");
+    el.setAttribute("webkit-playsinline", "true");
+    el.setAttribute("aria-hidden", "true");
+    el.style.position = "fixed";
+    el.style.width = "1px";
+    el.style.height = "1px";
+    el.style.opacity = "0.001";
+    el.style.pointerEvents = "none";
+    el.style.left = "-9999px";
+    document.body.appendChild(el);
+    return el;
+  }, []);
+
+  const syncSpeakerRouting = useCallback(() => {
+    const outCtx = outputCtxRef.current;
+    const gain = speakerGainRef.current;
+    if (!outCtx || !gain) return;
+
+    const speakerEl = speakerAudioRef.current;
+    const mediaElActivelyPlaying = Boolean(
+      speakerEl && !speakerEl.paused && !speakerEl.ended && speakerEl.readyState >= 2
+    );
+
+    if (mediaElActivelyPlaying) {
+      if (connectedToDestRef.current) {
+        try {
+          gain.disconnect(outCtx.destination);
+        } catch {
+          // Ignore
+        }
+        connectedToDestRef.current = false;
+      }
+    } else if (!connectedToDestRef.current) {
+      try {
+        gain.connect(outCtx.destination);
+        connectedToDestRef.current = true;
+      } catch {
+        // Ignore
+      }
+    }
+  }, []);
+
+  const ensurePersistentOutputPipeline = useCallback(async () => {
+    let outCtx = outputCtxRef.current;
+    if (!outCtx || outCtx.state === "closed") {
+      outCtx = createAudioContext(24000);
+      outputCtxRef.current = outCtx;
+      connectedToDestRef.current = false;
+    }
+
+    if (outCtx.state !== "running") {
+      void outCtx.resume().catch(() => {});
+    }
+
+    if (!outputAnalyserRef.current) {
+      const outputAnalyser = outCtx.createAnalyser();
+      outputAnalyser.fftSize = 512;
+      outputAnalyserRef.current = outputAnalyser;
+    }
+
+    if (!speakerGainRef.current) {
+      const speakerGain = outCtx.createGain();
+      speakerGain.gain.value = speakerVolumeRef.current;
+      speakerGainRef.current = speakerGain;
+      outputAnalyserRef.current.connect(speakerGain);
+    }
+
+    if (
+      typeof outCtx.createMediaStreamDestination === "function" &&
+      !speakerMediaDestRef.current
+    ) {
+      try {
+        const mediaDest = outCtx.createMediaStreamDestination();
+        speakerGainRef.current.connect(mediaDest);
+        speakerMediaDestRef.current = mediaDest;
+
+        const speakerEl = mountHiddenAudioEl("maya-speaker-el");
+        speakerEl.srcObject = mediaDest.stream;
+        speakerEl.autoplay = true;
+        speakerEl.volume = 1;
+        if (
+          selectedSpeakerIdRef.current &&
+          "setSinkId" in speakerEl &&
+          typeof (
+            speakerEl as HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }
+          ).setSinkId === "function"
+        ) {
+          void (
+            speakerEl as HTMLAudioElement & {
+              setSinkId: (id: string) => Promise<void>;
+            }
+          )
+            .setSinkId(selectedSpeakerIdRef.current)
+            .catch(() => {});
+        }
+        speakerEl.onplaying = () => syncSpeakerRouting();
+        speakerEl.onpause = () => {
+          syncSpeakerRouting();
+          if (
+            phaseRef.current === "listening" ||
+            phaseRef.current === "speaking" ||
+            backgroundListenRef.current
+          ) {
+            void speakerEl.play().catch(() => {});
+          }
+        };
+        speakerEl.onerror = () => syncSpeakerRouting();
+        speakerAudioRef.current = speakerEl;
+      } catch {
+        // Fallback directly to AudioContext destination below
+      }
+    }
+
+    syncSpeakerRouting();
+    if (speakerAudioRef.current && speakerAudioRef.current.paused) {
+      await speakerAudioRef.current
+        .play()
+        .then(() => {
+          syncSpeakerRouting();
+        })
+        .catch(() => {
+          syncSpeakerRouting();
+        });
+    }
+  }, [mountHiddenAudioEl, syncSpeakerRouting]);
+
+  const stopBgSpeechFallback = useCallback(() => {
+    if (bgSpeechFlushTimerRef.current !== null) {
+      window.clearTimeout(bgSpeechFlushTimerRef.current);
+      bgSpeechFlushTimerRef.current = null;
+    }
+    bgSpeechChunksRef.current = [];
+    for (const url of bgSpeechQueueRef.current) {
+      URL.revokeObjectURL(url);
+    }
+    bgSpeechQueueRef.current = [];
+    if (bgSpeechActiveUrlRef.current) {
+      URL.revokeObjectURL(bgSpeechActiveUrlRef.current);
+      bgSpeechActiveUrlRef.current = null;
+    }
+    const bgEl = bgSpeechAudioRef.current;
+    if (bgEl) {
+      try {
+        bgEl.pause();
+        bgEl.removeAttribute("src");
+        bgEl.load();
+      } catch {
+        // Ignore
+      }
+    }
+  }, []);
+
+  const playNextBgSpeechUrl = useCallback(() => {
+    const bgEl = bgSpeechAudioRef.current;
+    if (!bgEl) return;
+    if (bgSpeechActiveUrlRef.current) {
+      URL.revokeObjectURL(bgSpeechActiveUrlRef.current);
+      bgSpeechActiveUrlRef.current = null;
+    }
+    const nextUrl = bgSpeechQueueRef.current.shift();
+    if (!nextUrl) {
+      if (pendingStandbyRef.current && bgSpeechChunksRef.current.length === 0) {
+        enterStandbyModeRef.current(pendingStandbyRef.current.reason);
+        return;
+      }
+      if (
+        activeSourcesRef.current.size === 0 &&
+        pendingSuspendedBuffersRef.current.length === 0 &&
+        wsRef.current?.readyState === WebSocket.OPEN &&
+        phaseRef.current === "speaking"
+      ) {
+        setSessionPhase("listening");
+      }
+      return;
+    }
+    bgSpeechActiveUrlRef.current = nextUrl;
+    bgEl.src = nextUrl;
+    bgEl.volume = Math.min(1, Math.max(0.1, speakerVolumeRef.current));
+    setSessionPhase("speaking");
+    bgEl.onended = () => {
+      playNextBgSpeechUrl();
+    };
+    bgEl.onerror = () => {
+      playNextBgSpeechUrl();
+    };
+    void bgEl.play().catch(() => {
+      setNeedsAudioUnlock(true);
+    });
+  }, [setSessionPhase]);
+
+  const flushBgSpeechChunks = useCallback(() => {
+    if (bgSpeechFlushTimerRef.current !== null) {
+      window.clearTimeout(bgSpeechFlushTimerRef.current);
+      bgSpeechFlushTimerRef.current = null;
+    }
+    if (bgSpeechChunksRef.current.length === 0) return;
+    if (!bgSpeechUnlockedRef.current || !bgSpeechAudioRef.current) return;
+
+    const chunks = bgSpeechChunksRef.current.splice(0);
+    const wavUrl = pcm24ChunksToWavBlobUrl(chunks);
+    if (!wavUrl) return;
+    bgSpeechQueueRef.current.push(wavUrl);
+    const bgEl = bgSpeechAudioRef.current;
+    if (bgEl.paused && !bgSpeechActiveUrlRef.current) {
+      playNextBgSpeechUrl();
+    }
+  }, [playNextBgSpeechUrl]);
+
   const stopBackgroundKeepAlive = useCallback(() => {
     const audio = keepAliveAudioRef.current;
     if (audio) {
       try {
         audio.pause();
-        audio.src = "";
+        audio.removeAttribute("src");
+        audio.load();
       } catch {
         // Ignore
       }
-      keepAliveAudioRef.current = null;
     }
     if (keepAliveUrlRef.current) {
       URL.revokeObjectURL(keepAliveUrlRef.current);
@@ -471,13 +729,26 @@ export function useMahiLiveSession({
         keepAliveUrlRef.current = createSilentWavBlobUrl();
       }
       if (!keepAliveAudioRef.current) {
-        const audio = new Audio(keepAliveUrlRef.current);
+        const audio = mountHiddenAudioEl("maya-keepalive-el");
         audio.loop = true;
-        audio.volume = 0.02;
-        audio.setAttribute("playsinline", "true");
+        audio.volume = 0.03;
+        audio.src = keepAliveUrlRef.current;
+        audio.onpause = () => {
+          if (
+            backgroundListenRef.current &&
+            (phaseRef.current === "listening" ||
+              phaseRef.current === "speaking" ||
+              isVoiceTriggerArmed)
+          ) {
+            void audio.play().catch(() => {});
+          }
+        };
         keepAliveAudioRef.current = audio;
       }
       const audio = keepAliveAudioRef.current;
+      if (!audio.src && keepAliveUrlRef.current) {
+        audio.src = keepAliveUrlRef.current;
+      }
       if (audio.paused) {
         void audio
           .play()
@@ -493,13 +764,40 @@ export function useMahiLiveSession({
     } catch {
       // Ignore audio keep-alive errors
     }
-  }, [stopBackgroundKeepAlive]);
+  }, [isVoiceTriggerArmed, mountHiddenAudioEl, stopBackgroundKeepAlive]);
+
+  const primeBgSpeechOnGesture = useCallback(() => {
+    if (bgSpeechUnlockedRef.current) return;
+    try {
+      const el = bgSpeechAudioRef.current ?? mountHiddenAudioEl("maya-bg-speech-el");
+      bgSpeechAudioRef.current = el;
+      const silentUrl = createSilentWavBlobUrl();
+      el.src = silentUrl;
+      el.volume = 0.01;
+      void el
+        .play()
+        .then(() => {
+          el.pause();
+          el.removeAttribute("src");
+          el.load();
+          URL.revokeObjectURL(silentUrl);
+          bgSpeechUnlockedRef.current = true;
+        })
+        .catch(() => {
+          URL.revokeObjectURL(silentUrl);
+        });
+    } catch {
+      // Ignore
+    }
+  }, [mountHiddenAudioEl]);
 
   const scheduleAudioBuffer = useCallback(
     (buffer: AudioBuffer) => {
       const ctx = outputCtxRef.current;
       const analyser = outputAnalyserRef.current;
       if (!ctx || !analyser) return;
+
+      syncSpeakerRouting();
 
       const now = ctx.currentTime;
       if (nextStartTimeRef.current < now) {
@@ -520,34 +818,48 @@ export function useMahiLiveSession({
         if (
           activeSourcesRef.current.size === 0 &&
           pendingSuspendedBuffersRef.current.length === 0 &&
-          wsRef.current?.readyState === WebSocket.OPEN
+          bgSpeechChunksRef.current.length === 0 &&
+          bgSpeechQueueRef.current.length === 0
         ) {
-          setSessionPhase("listening");
+          if (pendingStandbyRef.current) {
+            enterStandbyModeRef.current(pendingStandbyRef.current.reason);
+            return;
+          }
+          if (wsRef.current?.readyState === WebSocket.OPEN) {
+            setSessionPhase("listening");
+          }
         }
       };
 
       nextStartTimeRef.current += buffer.duration;
     },
-    [setSessionPhase]
+    [setSessionPhase, syncSpeakerRouting]
   );
 
   const flushSuspendedBuffers = useCallback(() => {
     const outCtx = outputCtxRef.current;
     if (!outCtx || outCtx.state !== "running") return;
 
+    stopBgSpeechFallback();
     if (pendingSuspendedBuffersRef.current.length > 0) {
+      nextStartTimeRef.current = outCtx.currentTime + 0.04;
       const queued = pendingSuspendedBuffersRef.current.splice(0);
       for (const buf of queued) {
         scheduleAudioBuffer(buf);
       }
     }
+    syncSpeakerRouting();
     setNeedsAudioUnlock(false);
-  }, [scheduleAudioBuffer]);
+  }, [scheduleAudioBuffer, stopBgSpeechFallback, syncSpeakerRouting]);
 
   const unlockAudio = useCallback(async () => {
+    primeBgSpeechOnGesture();
+    if (!outputCtxRef.current) {
+      await ensurePersistentOutputPipeline();
+    }
+
     const inCtx = inputCtxRef.current;
     const outCtx = outputCtxRef.current;
-    if (!inCtx && !outCtx) return;
 
     const tasks: Promise<void>[] = [];
     if (inCtx && inCtx.state !== "running") {
@@ -557,18 +869,24 @@ export function useMahiLiveSession({
       tasks.push(outCtx.resume().catch(() => {}));
     }
     const speakerEl = speakerAudioRef.current;
-    if (speakerEl && speakerEl.paused) {
+    if (speakerEl && speakerEl.paused && speakerEl.srcObject) {
       tasks.push(speakerEl.play().catch(() => {}));
+    }
+    const keepAliveEl = keepAliveAudioRef.current;
+    if (keepAliveEl && keepAliveEl.paused && keepAliveEl.src) {
+      tasks.push(keepAliveEl.play().catch(() => {}));
     }
     if (tasks.length > 0) {
       await Promise.all(tasks);
     }
 
-    const stillBlocked =
-      (inCtx && inCtx.state !== "running") ||
-      (outCtx && outCtx.state !== "running");
+    syncSpeakerRouting();
+    const outRunning = Boolean(outCtx && outCtx.state === "running");
+    const speakerAudible = Boolean(
+      connectedToDestRef.current || (speakerEl && !speakerEl.paused)
+    );
 
-    if (!stillBlocked) {
+    if (outRunning && speakerAudible) {
       lastActivityAtRef.current = Date.now();
       flushSuspendedBuffers();
       if (
@@ -578,10 +896,16 @@ export function useMahiLiveSession({
         setStatusNotice("कनेक्ट हो गया — अब आप कभी भी बोल सकते हैं।");
       }
     }
-  }, [flushSuspendedBuffers]);
+  }, [
+    ensurePersistentOutputPipeline,
+    flushSuspendedBuffers,
+    primeBgSpeechOnGesture,
+    syncSpeakerRouting,
+  ]);
 
   const stopPlaybackQueue = useCallback(() => {
     pendingSuspendedBuffersRef.current = [];
+    stopBgSpeechFallback();
     activeSourcesRef.current.forEach((source) => {
       try {
         source.stop();
@@ -596,95 +920,105 @@ export function useMahiLiveSession({
     if (phaseRef.current === "speaking") {
       setSessionPhase("listening");
     }
-  }, [setSessionPhase]);
+  }, [setSessionPhase, stopBgSpeechFallback]);
 
-  const cleanupAudioGraph = useCallback(() => {
-    stopPlaybackQueue();
+  const cleanupAudioGraph = useCallback(
+    (options?: { preserveMicAndKeepAlive?: boolean }) => {
+      const preserve = Boolean(options?.preserveMicAndKeepAlive);
+      stopPlaybackQueue();
 
-    if (processorRef.current) {
-      try {
-        processorRef.current.onaudioprocess = null;
-        processorRef.current.disconnect();
-      } catch {
-        // Ignore
+      if (processorRef.current) {
+        try {
+          processorRef.current.onaudioprocess = null;
+          processorRef.current.disconnect();
+        } catch {
+          // Ignore
+        }
+        processorRef.current = null;
       }
-      processorRef.current = null;
-    }
 
-    if (inputSourceRef.current) {
-      try {
-        inputSourceRef.current.disconnect();
-      } catch {
-        // Ignore
+      if (!preserve) {
+        if (inputSourceRef.current) {
+          try {
+            inputSourceRef.current.disconnect();
+          } catch {
+            // Ignore
+          }
+          inputSourceRef.current = null;
+        }
+
+        if (silentGainRef.current) {
+          try {
+            silentGainRef.current.disconnect();
+          } catch {
+            // Ignore
+          }
+          silentGainRef.current = null;
+        }
+
+        if (micStreamRef.current) {
+          micStreamRef.current.getTracks().forEach((track) => track.stop());
+          micStreamRef.current = null;
+        }
+
+        if (inputCtxRef.current) {
+          inputCtxRef.current.onstatechange = null;
+          inputCtxRef.current.close().catch(() => {});
+          inputCtxRef.current = null;
+        }
+
+        if (speakerAudioRef.current) {
+          try {
+            speakerAudioRef.current.pause();
+            speakerAudioRef.current.srcObject = null;
+          } catch {
+            // Ignore
+          }
+          speakerAudioRef.current = null;
+        }
+
+        if (speakerMediaDestRef.current) {
+          try {
+            speakerMediaDestRef.current.disconnect();
+          } catch {
+            // Ignore
+          }
+          speakerMediaDestRef.current = null;
+        }
+
+        if (speakerGainRef.current) {
+          try {
+            speakerGainRef.current.disconnect();
+          } catch {
+            // Ignore
+          }
+          speakerGainRef.current = null;
+        }
+        connectedToDestRef.current = false;
+
+        if (outputCtxRef.current) {
+          outputCtxRef.current.onstatechange = null;
+          outputCtxRef.current.close().catch(() => {});
+          outputCtxRef.current = null;
+        }
+
+        inputAnalyserRef.current = null;
+        outputAnalyserRef.current = null;
+        stopBackgroundKeepAlive();
       }
-      inputSourceRef.current = null;
-    }
 
-    if (silentGainRef.current) {
-      try {
-        silentGainRef.current.disconnect();
-      } catch {
-        // Ignore
+      preRollChunksRef.current = [];
+      consecutiveSpeechFramesRef.current = 0;
+      finalizeStreamingTurns();
+      if (!preserve) {
+        setIsVoiceTriggerArmed(false);
+        setNeedsAudioUnlock(false);
       }
-      silentGainRef.current = null;
-    }
-
-    if (micStreamRef.current) {
-      micStreamRef.current.getTracks().forEach((track) => track.stop());
-      micStreamRef.current = null;
-    }
-
-    if (inputCtxRef.current) {
-      inputCtxRef.current.onstatechange = null;
-      inputCtxRef.current.close().catch(() => {});
-      inputCtxRef.current = null;
-    }
-
-    if (speakerAudioRef.current) {
-      try {
-        speakerAudioRef.current.pause();
-        speakerAudioRef.current.srcObject = null;
-      } catch {
-        // Ignore
-      }
-      speakerAudioRef.current = null;
-    }
-
-    if (speakerMediaDestRef.current) {
-      try {
-        speakerMediaDestRef.current.disconnect();
-      } catch {
-        // Ignore
-      }
-      speakerMediaDestRef.current = null;
-    }
-
-    if (speakerGainRef.current) {
-      try {
-        speakerGainRef.current.disconnect();
-      } catch {
-        // Ignore
-      }
-      speakerGainRef.current = null;
-    }
-
-    if (outputCtxRef.current) {
-      outputCtxRef.current.onstatechange = null;
-      outputCtxRef.current.close().catch(() => {});
-      outputCtxRef.current = null;
-    }
-
-    inputAnalyserRef.current = null;
-    outputAnalyserRef.current = null;
-    preRollChunksRef.current = [];
-    consecutiveSpeechFramesRef.current = 0;
-    finalizeStreamingTurns();
-    stopBackgroundKeepAlive();
-    setIsVoiceTriggerArmed(false);
-    setNeedsAudioUnlock(false);
-    setInputLevel(0);
-    setOutputLevel(0);
-  }, [finalizeStreamingTurns, stopBackgroundKeepAlive, stopPlaybackQueue]);
+      setInputLevel(0);
+      setOutputLevel(0);
+    },
+    [finalizeStreamingTurns, stopBackgroundKeepAlive, stopPlaybackQueue]
+  );
 
   const clearReconnectTimer = useCallback(() => {
     if (reconnectTimerRef.current !== null) {
@@ -693,24 +1027,68 @@ export function useMahiLiveSession({
     }
   }, []);
 
-  const stopSession = useCallback(() => {
-    userStoppedRef.current = true;
-    clearReconnectTimer();
-    cooldownUntilRef.current = Date.now() + 2500;
-    if (wsRef.current) {
-      try {
-        wsRef.current.close();
-      } catch {
-        // Ignore
+  const stopSession = useCallback(
+    (options?: { releaseMic?: boolean }) => {
+      pendingStandbyRef.current = null;
+      if (standbySafetyTimerRef.current !== null) {
+        window.clearTimeout(standbySafetyTimerRef.current);
+        standbySafetyTimerRef.current = null;
       }
-      wsRef.current = null;
-    }
-    pendingPreRollRef.current = [];
-    cleanupAudioGraph();
-    setIsTestingMic(false);
-    setIsMuted(false);
-    setSessionPhase("idle");
-  }, [cleanupAudioGraph, clearReconnectTimer, setSessionPhase]);
+      userStoppedRef.current = true;
+      clearReconnectTimer();
+      cooldownUntilRef.current = Date.now() + 1800;
+      if (wsRef.current) {
+        try {
+          wsRef.current.close();
+        } catch {
+          // Ignore
+        }
+        wsRef.current = null;
+      }
+      pendingPreRollRef.current = [];
+
+      const canPreserveMicForWake =
+        !options?.releaseMic &&
+        autoStartRef.current &&
+        Boolean(
+          micStreamRef.current?.getAudioTracks().some(
+            (t) => t.readyState === "live" && t.enabled
+          ) &&
+            inputCtxRef.current &&
+            inputCtxRef.current.state !== "closed"
+        );
+
+      if (canPreserveMicForWake) {
+        cleanupAudioGraph({ preserveMicAndKeepAlive: true });
+        setIsVoiceTriggerArmed(true);
+        if (backgroundListenRef.current) {
+          ensureBackgroundKeepAlive();
+        }
+      } else {
+        cleanupAudioGraph();
+      }
+      setIsTestingMic(false);
+      setIsMuted(false);
+      setSessionPhase("idle");
+    },
+    [cleanupAudioGraph, clearReconnectTimer, ensureBackgroundKeepAlive, setSessionPhase]
+  );
+
+  const enterStandbyMode = useCallback(
+    (reason?: string) => {
+      stopSession();
+      setStatusNotice(
+        "स्लीप / बंद मोड सक्रिय — होम स्क्रीन से भी फिर ऑन करने के लिए 'माया' बोलें।"
+      );
+      notifyInBackground(
+        "माया स्लीप मोड में है",
+        "फिर ऑन करने के लिए 'माया' बोलें।"
+      );
+      onDeviceStandbyRequestRef.current?.("standby", reason);
+    },
+    [notifyInBackground, stopSession]
+  );
+  enterStandbyModeRef.current = enterStandbyMode;
 
   const stopMicTest = useCallback(() => {
     cleanupAudioGraph();
@@ -756,7 +1134,7 @@ export function useMahiLiveSession({
       setIsTestingMic(false);
       setErrorMessage(
         err instanceof Error && err.name === "NotAllowedError"
-          ? "माइक्रोफ़ोन की अनुमति नहीं मिली। माही से बात करने के लिए ब्राउज़र में माइक अनुमति दें।"
+          ? "माइक्रोफ़ोन की अनुमति नहीं मिली। माया से बात करने के लिए ब्राउज़र में माइक अनुमति दें।"
           : "आपका माइक्रोफ़ोन नहीं मिला। कृपया ऑडियो इनपुट जांचें और फिर प्रयास करें।"
       );
     }
@@ -765,7 +1143,7 @@ export function useMahiLiveSession({
   const startSession = useCallback(
     async (
       preRollOverride?: string[],
-      voiceOverride?: MahiVoice,
+      voiceOverride?: MayaVoice,
       wakeCommandOverride?: string
     ) => {
       if (
@@ -776,13 +1154,28 @@ export function useMahiLiveSession({
         return;
       }
 
+      const canReuseLiveMic = Boolean(
+        micStreamRef.current?.getAudioTracks().some(
+          (t) => t.readyState === "live" && t.enabled
+        ) &&
+          inputCtxRef.current &&
+          inputCtxRef.current.state !== "closed"
+      );
+
       clearReconnectTimer();
+      pendingStandbyRef.current = null;
+      if (standbySafetyTimerRef.current !== null) {
+        window.clearTimeout(standbySafetyTimerRef.current);
+        standbySafetyTimerRef.current = null;
+      }
+      onWakeActivatedRef.current?.();
       userStoppedRef.current = false;
       pendingPreRollRef.current = preRollOverride ? [...preRollOverride] : [];
       pendingWakeCommandRef.current = (wakeCommandOverride ?? "").trim();
-      cleanupAudioGraph();
+      cleanupAudioGraph({ preserveMicAndKeepAlive: canReuseLiveMic });
       setIsTestingMic(false);
       setIsWakeWordListening(false);
+      setIsVoiceTriggerArmed(false);
       setErrorMessage(null);
       setStatusNotice(null);
       setElapsedSeconds(0);
@@ -790,19 +1183,19 @@ export function useMahiLiveSession({
       lastActivityAtRef.current = Date.now();
       setSessionPhase("connecting");
 
-      // Create & resume AudioContexts synchronously BEFORE awaiting getUserMedia
-      // so desktop & mobile browsers preserve user-gesture activation!
-      const inputCtx = createAudioContext(16000);
-      const outputCtx = createAudioContext(24000);
-      inputCtxRef.current = inputCtx;
-      outputCtxRef.current = outputCtx;
-
+      // Create/reuse & resume AudioContexts synchronously BEFORE awaiting getUserMedia
+      // so desktop & mobile browsers preserve user-gesture activation and background Home Screen audio!
+      if (!inputCtxRef.current || inputCtxRef.current.state === "closed") {
+        inputCtxRef.current = createAudioContext(16000);
+      }
+      const inputCtx = inputCtxRef.current;
       if (inputCtx.state !== "running") {
         void inputCtx.resume().catch(() => {});
       }
-      if (outputCtx.state !== "running") {
-        void outputCtx.resume().catch(() => {});
-      }
+
+      await ensurePersistentOutputPipeline();
+      const outputCtx = outputCtxRef.current!;
+
       if (backgroundListenRef.current) {
         ensureBackgroundKeepAlive();
       }
@@ -816,7 +1209,9 @@ export function useMahiLiveSession({
             void inputCtxRef.current?.resume().catch(() => {});
             void outputCtxRef.current?.resume().catch(() => {});
           }
-          setNeedsAudioUnlock(true);
+          if (!bgSpeechUnlockedRef.current) {
+            setNeedsAudioUnlock(true);
+          }
         } else {
           flushSuspendedBuffers();
         }
@@ -826,41 +1221,45 @@ export function useMahiLiveSession({
       outputCtx.onstatechange = handleCtxStateChange;
 
       let stream: MediaStream;
-      try {
-        const audioConstraints: MediaTrackConstraints = {
-          echoCancellation,
-          noiseSuppression: true,
-          autoGainControl: true,
-          channelCount: 1,
-          ...(selectedMicIdRef.current
-            ? { deviceId: { ideal: selectedMicIdRef.current } }
-            : {}),
-        };
-        stream = await navigator.mediaDevices.getUserMedia({
-          audio: audioConstraints,
-        });
+      if (canReuseLiveMic && micStreamRef.current) {
+        stream = micStreamRef.current;
+      } else {
         try {
-          window.localStorage.setItem("mahi_mic_granted", "1");
-        } catch {
-          // Ignore
-        }
-      } catch (err) {
-        if (err instanceof Error && err.name === "NotAllowedError") {
+          const audioConstraints: MediaTrackConstraints = {
+            echoCancellation,
+            noiseSuppression: true,
+            autoGainControl: true,
+            channelCount: 1,
+            ...(selectedMicIdRef.current
+              ? { deviceId: { ideal: selectedMicIdRef.current } }
+              : {}),
+          };
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: audioConstraints,
+          });
           try {
-            window.localStorage.removeItem("mahi_mic_granted");
+            window.localStorage.setItem("maya_mic_granted", "1");
           } catch {
             // Ignore
           }
+        } catch (err) {
+          if (err instanceof Error && err.name === "NotAllowedError") {
+            try {
+              window.localStorage.removeItem("maya_mic_granted");
+            } catch {
+              // Ignore
+            }
+          }
+          pendingPreRollRef.current = [];
+          cleanupAudioGraph();
+          setSessionPhase("error");
+          setErrorMessage(
+            err instanceof Error && err.name === "NotAllowedError"
+              ? "माइक की अनुमति बंद है। वॉइस कॉल शुरू करने के लिए माइक्रोफ़ोन अनुमति दें।"
+              : "कोई चालू माइक्रोफ़ोन नहीं मिला। माइक जोड़कर फिर प्रयास करें।"
+          );
+          return;
         }
-        pendingPreRollRef.current = [];
-        cleanupAudioGraph();
-        setSessionPhase("error");
-        setErrorMessage(
-          err instanceof Error && err.name === "NotAllowedError"
-            ? "माइक की अनुमति बंद है। वॉइस कॉल शुरू करने के लिए माइक्रोफ़ोन अनुमति दें।"
-            : "कोई चालू माइक्रोफ़ोन नहीं मिला। माइक जोड़कर फिर प्रयास करें।"
-        );
-        return;
       }
 
       // Guard in case user stopped session while permission prompt was open
@@ -868,7 +1267,9 @@ export function useMahiLiveSession({
         userStoppedRef.current ||
         (phaseRef.current as SessionPhase) !== "connecting"
       ) {
-        stream.getTracks().forEach((t) => t.stop());
+        if (!canReuseLiveMic) {
+          stream.getTracks().forEach((t) => t.stop());
+        }
         cleanupAudioGraph();
         return;
       }
@@ -883,70 +1284,40 @@ export function useMahiLiveSession({
           await outputCtx.resume().catch(() => {});
         }
 
-        if (inputCtx.state !== "running" || outputCtx.state !== "running") {
-          setNeedsAudioUnlock(true);
-        }
-
-        const inputSource = inputCtx.createMediaStreamSource(stream);
-        inputSourceRef.current = inputSource;
-
-        const inputAnalyser = inputCtx.createAnalyser();
-        inputAnalyser.fftSize = 512;
-        inputAnalyserRef.current = inputAnalyser;
-
-        const outputAnalyser = outputCtx.createAnalyser();
-        outputAnalyser.fftSize = 512;
-        const speakerGain = outputCtx.createGain();
-        speakerGain.gain.value = speakerVolumeRef.current;
-        speakerGainRef.current = speakerGain;
-        outputAnalyser.connect(speakerGain);
-
-        // Route speaker through MediaStreamAudioDestinationNode + HTMLAudioElement
-        // so background & lock-screen speaker playback and setSinkId work natively
-        let routedToMediaEl = false;
-        if (typeof outputCtx.createMediaStreamDestination === "function") {
-          try {
-            const mediaDest = outputCtx.createMediaStreamDestination();
-            speakerGain.connect(mediaDest);
-            speakerMediaDestRef.current = mediaDest;
-
-            const speakerEl = new Audio();
-            speakerEl.srcObject = mediaDest.stream;
-            speakerEl.autoplay = true;
-            speakerEl.setAttribute("playsinline", "true");
-            if (
-              selectedSpeakerIdRef.current &&
-              "setSinkId" in speakerEl &&
-              typeof (speakerEl as HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }).setSinkId === "function"
-            ) {
-              void (
-                speakerEl as HTMLAudioElement & {
-                  setSinkId: (id: string) => Promise<void>;
-                }
-              )
-                .setSinkId(selectedSpeakerIdRef.current)
-                .catch(() => {});
-            }
-            speakerAudioRef.current = speakerEl;
-            await speakerEl.play().catch(() => {
-              setNeedsAudioUnlock(true);
-            });
-            routedToMediaEl = true;
-          } catch {
-            routedToMediaEl = false;
+        syncSpeakerRouting();
+        const speakerAudible = Boolean(
+          connectedToDestRef.current ||
+            (speakerAudioRef.current && !speakerAudioRef.current.paused)
+        );
+        if (
+          inputCtx.state !== "running" ||
+          outputCtx.state !== "running" ||
+          !speakerAudible
+        ) {
+          if (!bgSpeechUnlockedRef.current) {
+            setNeedsAudioUnlock(true);
           }
         }
-        if (!routedToMediaEl) {
-          speakerGain.connect(outputCtx.destination);
+
+        if (!inputSourceRef.current || !inputAnalyserRef.current || !canReuseLiveMic) {
+          const inputSource = inputCtx.createMediaStreamSource(stream);
+          inputSourceRef.current = inputSource;
+
+          const inputAnalyser = inputCtx.createAnalyser();
+          inputAnalyser.fftSize = 512;
+          inputAnalyserRef.current = inputAnalyser;
+          inputSource.connect(inputAnalyser);
         }
-        outputAnalyserRef.current = outputAnalyser;
 
+        const inputAnalyser = inputAnalyserRef.current!;
         const processor = inputCtx.createScriptProcessor(2048, 1, 1);
-        const silentGain = inputCtx.createGain();
-        silentGain.gain.value = 0;
-        silentGainRef.current = silentGain;
+        if (!silentGainRef.current) {
+          const silentGain = inputCtx.createGain();
+          silentGain.gain.value = 0;
+          silentGainRef.current = silentGain;
+        }
+        const silentGain = silentGainRef.current;
 
-        inputSource.connect(inputAnalyser);
         inputAnalyser.connect(processor);
         processor.connect(silentGain);
         silentGain.connect(inputCtx.destination);
@@ -974,7 +1345,7 @@ export function useMahiLiveSession({
           const rawChannel = event.inputBuffer.getChannelData(0);
           const rms = computeRms(rawChannel);
 
-          // Prevent faint speaker bleed from triggering false VAD interruption while Mahi is talking
+          // Prevent faint speaker bleed from triggering false VAD interruption while Maya is talking
           if (phaseRef.current === "speaking" && rms < BARGE_IN_SPEECH_RMS) {
             return;
           }
@@ -1010,13 +1381,13 @@ export function useMahiLiveSession({
             if (msg.type === "openApp" && msg.appName) {
               if (allowAppLaunchRef.current) {
                 onOpenAppRequestRef.current?.(msg.appName, msg.query);
-                notifyInBackground("माही ऐप खोल रही है", msg.appName);
+                notifyInBackground("माया ऐप खोल रही है", msg.appName);
               }
             } else if (msg.type === "callContact") {
               if (allowAppLaunchRef.current && (msg.contactName || msg.phoneNumber)) {
                 onCallContactRequestRef.current?.(msg.contactName, msg.phoneNumber);
                 notifyInBackground(
-                  "माही कॉल कर रही है",
+                  "माया कॉल कर रही है",
                   msg.contactName || msg.phoneNumber || ""
                 );
               }
@@ -1038,12 +1409,56 @@ export function useMahiLiveSession({
                   msg.messageText
                 );
               }
+            } else if (msg.type === "createAiMedia" && (msg as { prompt?: string }).prompt) {
+              const rawMsg = msg as {
+                mediaType?: string;
+                prompt?: string;
+                aspectRatio?: string;
+              };
+              const mediaType = rawMsg.mediaType === "video" ? "video" : "image";
+              const aspectRatio =
+                rawMsg.aspectRatio === "16:9" || rawMsg.aspectRatio === "9:16"
+                  ? rawMsg.aspectRatio
+                  : mediaType === "video"
+                  ? "16:9"
+                  : "1:1";
+              onCreateAiMediaRequestRef.current?.({
+                mediaType,
+                prompt: rawMsg.prompt || "",
+                aspectRatio,
+              });
+            } else if (msg.type === "deviceStandby") {
+              const rawStandby = msg as { mode?: string; reason?: string };
+              if (rawStandby.mode === "wake") {
+                pendingStandbyRef.current = null;
+                onDeviceStandbyRequestRef.current?.("wake", rawStandby.reason);
+              } else {
+                pendingStandbyRef.current = { reason: rawStandby.reason };
+                if (standbySafetyTimerRef.current !== null) {
+                  window.clearTimeout(standbySafetyTimerRef.current);
+                }
+                standbySafetyTimerRef.current = window.setTimeout(() => {
+                  if (pendingStandbyRef.current) {
+                    enterStandbyModeRef.current(pendingStandbyRef.current.reason);
+                  }
+                }, 5500);
+              }
+            } else if (msg.type === "openProxyStudio") {
+              const rawProxy = msg as { mode?: string; targetUrl?: string };
+              const mode =
+                rawProxy.mode === "freefire" || rawProxy.mode === "browser"
+                  ? rawProxy.mode
+                  : "create";
+              onOpenProxyStudioRequestRef.current?.({
+                mode,
+                targetUrl: rawProxy.targetUrl,
+              });
             } else if (msg.type === "inputTranscript" && msg.text) {
               lastActivityAtRef.current = Date.now();
               appendTranscriptDelta("user", msg.text);
             } else if (msg.type === "outputTranscript" && msg.text) {
               lastActivityAtRef.current = Date.now();
-              appendTranscriptDelta("mahi", msg.text);
+              appendTranscriptDelta("maya", msg.text);
             } else if (msg.type === "status" && msg.status === "ready") {
               lastActivityAtRef.current = Date.now();
               setSessionPhase("listening");
@@ -1057,7 +1472,7 @@ export function useMahiLiveSession({
               ) {
                 setNeedsAudioUnlock(true);
                 setStatusNotice(
-                  "माही जुड़ गई है — आवाज़ सुनने और बोलने के लिए स्क्रीन पर टैप करें।"
+                  "माया जुड़ गई है — आवाज़ सुनने और बोलने के लिए स्क्रीन पर टैप करें।"
                 );
               } else {
                 setStatusNotice("कनेक्ट हो गया — अब आप कभी भी बोल सकते हैं।");
@@ -1093,6 +1508,7 @@ export function useMahiLiveSession({
 
               if (ctx.state === "running") {
                 if (pendingSuspendedBuffersRef.current.length > 0) {
+                  nextStartTimeRef.current = ctx.currentTime + 0.04;
                   const queued = pendingSuspendedBuffersRef.current.splice(0);
                   for (const q of queued) {
                     scheduleAudioBuffer(q);
@@ -1102,13 +1518,24 @@ export function useMahiLiveSession({
                 scheduleAudioBuffer(buffer);
               } else {
                 pendingSuspendedBuffersRef.current.push(buffer);
-                if (pendingSuspendedBuffersRef.current.length > 60) {
+                if (pendingSuspendedBuffersRef.current.length > 250) {
                   pendingSuspendedBuffersRef.current.shift();
                 }
-                setNeedsAudioUnlock(true);
-                setStatusNotice(
-                  "माही बोल रही है — आवाज़ सुनने के लिए स्क्रीन पर टैप करें।"
-                );
+
+                if (bgSpeechUnlockedRef.current) {
+                  bgSpeechChunksRef.current.push(msg.data);
+                  if (bgSpeechFlushTimerRef.current === null) {
+                    bgSpeechFlushTimerRef.current = window.setTimeout(() => {
+                      flushBgSpeechChunks();
+                    }, 380);
+                  }
+                } else {
+                  setNeedsAudioUnlock(true);
+                  setStatusNotice(
+                    "माया बोल रही है — आवाज़ सुनने के लिए स्क्रीन पर कहीं भी टैप करें।"
+                  );
+                }
+
                 void ctx
                   .resume()
                   .then(() => {
@@ -1123,19 +1550,29 @@ export function useMahiLiveSession({
               finalizeStreamingTurns();
             } else if (msg.type === "turnComplete") {
               lastActivityAtRef.current = Date.now();
-              const latestMahi = [...transcriptRef.current]
+              if (bgSpeechChunksRef.current.length > 0) {
+                flushBgSpeechChunks();
+              }
+              const latestMaya = [...transcriptRef.current]
                 .reverse()
-                .find((item) => item.speaker === "mahi");
-              if (latestMahi?.text) {
-                notifyInBackground("माही का जवाब", latestMahi.text);
+                .find((item) => item.speaker === "maya");
+              if (latestMaya?.text) {
+                notifyInBackground("माया का जवाब", latestMaya.text);
               }
               finalizeStreamingTurns();
               if (
                 activeSourcesRef.current.size === 0 &&
                 pendingSuspendedBuffersRef.current.length === 0 &&
-                wsRef.current?.readyState === WebSocket.OPEN
+                bgSpeechChunksRef.current.length === 0 &&
+                bgSpeechQueueRef.current.length === 0
               ) {
-                setSessionPhase("listening");
+                if (pendingStandbyRef.current) {
+                  enterStandbyModeRef.current(pendingStandbyRef.current.reason);
+                  return;
+                }
+                if (wsRef.current?.readyState === WebSocket.OPEN) {
+                  setSessionPhase("listening");
+                }
               }
             } else if (msg.type === "info" && msg.message) {
               setStatusNotice(msg.message);
@@ -1148,12 +1585,12 @@ export function useMahiLiveSession({
               if (phaseRef.current !== "error" && phaseRef.current !== "idle") {
                 setStatusNotice(msg.reason || "कॉल दोबारा जोड़ी जा रही है...");
                 cooldownUntilRef.current = Date.now() + 1500;
-                cleanupAudioGraph();
-                setSessionPhase("idle");
-                if (
+                const willReconnect =
                   !userStoppedRef.current &&
-                  (directStartOnOpenRef.current || backgroundListenRef.current)
-                ) {
+                  (directStartOnOpenRef.current || backgroundListenRef.current);
+                cleanupAudioGraph({ preserveMicAndKeepAlive: willReconnect });
+                setSessionPhase("idle");
+                if (willReconnect) {
                   clearReconnectTimer();
                   reconnectTimerRef.current = window.setTimeout(() => {
                     if (!userStoppedRef.current && phaseRef.current === "idle") {
@@ -1182,12 +1619,12 @@ export function useMahiLiveSession({
           wsRef.current = null;
           if (phaseRef.current !== "error" && phaseRef.current !== "idle") {
             cooldownUntilRef.current = Date.now() + 1500;
-            cleanupAudioGraph();
-            setSessionPhase("idle");
-            if (
+            const willReconnect =
               !userStoppedRef.current &&
-              (directStartOnOpenRef.current || backgroundListenRef.current)
-            ) {
+              (directStartOnOpenRef.current || backgroundListenRef.current);
+            cleanupAudioGraph({ preserveMicAndKeepAlive: willReconnect });
+            setSessionPhase("idle");
+            if (willReconnect) {
               clearReconnectTimer();
               reconnectTimerRef.current = window.setTimeout(() => {
                 if (!userStoppedRef.current && phaseRef.current === "idle") {
@@ -1211,17 +1648,21 @@ export function useMahiLiveSession({
       clearReconnectTimer,
       echoCancellation,
       ensureBackgroundKeepAlive,
+      ensurePersistentOutputPipeline,
       finalizeStreamingTurns,
+      flushBgSpeechChunks,
       flushSuspendedBuffers,
+      notifyInBackground,
       scheduleAudioBuffer,
       setSessionPhase,
       stopPlaybackQueue,
+      syncSpeakerRouting,
       vibe,
       voice,
     ]
   );
 
-  // Silence Keep-Alive: if Mahi & user are both silent for 12s while live in foreground, nudge Mahi to speak
+  // Silence Keep-Alive: if Maya & user are both silent for 12s while live in foreground, nudge Maya to speak
   useEffect(() => {
     if (phase !== "listening" || isMuted || needsAudioUnlock) return;
 
@@ -1244,7 +1685,7 @@ export function useMahiLiveSession({
     return () => window.clearInterval(timer);
   }, [phase, isMuted, needsAudioUnlock]);
 
-  // Passive "माही" Wake-Word & Background Voice-Activation Monitor
+  // Passive "माया" Wake-Word & Background Voice-Activation Monitor
   useEffect(() => {
     if (!autoStartOnSpeak || phase !== "idle" || isTestingMic) {
       setIsWakeWordListening(false);
@@ -1278,9 +1719,10 @@ export function useMahiLiveSession({
         recognition = null;
       }
       playWakeChime();
+      onWakeActivatedRef.current?.();
       notifyInBackground(
-        "माही ऑन हो गई है",
-        followUpCommand || "माही आपकी बात सुन रही है — सीधे बोलें।"
+        "माया ऑन हो गई है",
+        followUpCommand || "माया आपकी बात सुन रही है — सीधे बोलें।"
       );
       const capturedPreRoll = [...preRollChunksRef.current];
       void startSession(
@@ -1317,7 +1759,7 @@ export function useMahiLiveSession({
             if (!res) continue;
             for (let alt = 0; alt < res.length; alt++) {
               const txt = res[alt]?.transcript ?? "";
-              if (txt && MAHI_WAKE_REGEX.test(txt)) {
+              if (txt && MAYA_WAKE_REGEX.test(txt)) {
                 const followUp = res.isFinal
                   ? extractCommandAfterWakeWord(txt)
                   : "";
@@ -1378,7 +1820,7 @@ export function useMahiLiveSession({
 
       const waitMs = Math.max(0, cooldownUntilRef.current - Date.now());
       if (waitMs > 0) {
-        setStatusNotice("माही वेक-वर्ड सुनने के लिए तैयार हो रही है...");
+        setStatusNotice("माया वेक-वर्ड सुनने के लिए तैयार हो रही है...");
         await new Promise<void>((resolve) => {
           armTimer = window.setTimeout(resolve, waitMs);
         });
@@ -1386,47 +1828,77 @@ export function useMahiLiveSession({
       if (cancelled || !autoStartRef.current || phaseRef.current !== "idle") return;
 
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          audio: {
-            echoCancellation,
-            noiseSuppression: true,
-            autoGainControl: true,
-            channelCount: 1,
-            ...(selectedMicIdRef.current
-              ? { deviceId: { ideal: selectedMicIdRef.current } }
-              : {}),
-          },
-        });
-        if (cancelled || phaseRef.current !== "idle") {
-          stream.getTracks().forEach((t) => t.stop());
-          return;
-        }
-        try {
-          window.localStorage.setItem("mahi_mic_granted", "1");
-        } catch {
-          // Ignore
-        }
-        micStreamRef.current = stream;
+        const canReusePassiveMic = Boolean(
+          micStreamRef.current?.getAudioTracks().some(
+            (t) => t.readyState === "live" && t.enabled
+          ) &&
+            inputCtxRef.current &&
+            inputCtxRef.current.state !== "closed"
+        );
 
-        const inputCtx = createAudioContext(16000);
-        inputCtxRef.current = inputCtx;
-        if (inputCtx.state !== "running") {
-          await inputCtx.resume().catch(() => {});
-        }
+        let stream: MediaStream;
+        let inputCtx: AudioContext;
+        let inputAnalyser: AnalyserNode;
 
-        const source = inputCtx.createMediaStreamSource(stream);
-        inputSourceRef.current = source;
-        const analyser = inputCtx.createAnalyser();
-        analyser.fftSize = 256;
-        inputAnalyserRef.current = analyser;
+        if (canReusePassiveMic && micStreamRef.current && inputCtxRef.current) {
+          stream = micStreamRef.current;
+          inputCtx = inputCtxRef.current;
+          if (inputCtx.state !== "running") {
+            await inputCtx.resume().catch(() => {});
+          }
+          if (!inputSourceRef.current || !inputAnalyserRef.current) {
+            const source = inputCtx.createMediaStreamSource(stream);
+            inputSourceRef.current = source;
+            const analyser = inputCtx.createAnalyser();
+            analyser.fftSize = 256;
+            inputAnalyserRef.current = analyser;
+            source.connect(analyser);
+          }
+          inputAnalyser = inputAnalyserRef.current!;
+        } else {
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+              echoCancellation,
+              noiseSuppression: true,
+              autoGainControl: true,
+              channelCount: 1,
+              ...(selectedMicIdRef.current
+                ? { deviceId: { ideal: selectedMicIdRef.current } }
+                : {}),
+            },
+          });
+          if (cancelled || phaseRef.current !== "idle") {
+            stream.getTracks().forEach((t) => t.stop());
+            return;
+          }
+          try {
+            window.localStorage.setItem("maya_mic_granted", "1");
+          } catch {
+            // Ignore
+          }
+          micStreamRef.current = stream;
+
+          inputCtx = createAudioContext(16000);
+          inputCtxRef.current = inputCtx;
+          if (inputCtx.state !== "running") {
+            await inputCtx.resume().catch(() => {});
+          }
+
+          const source = inputCtx.createMediaStreamSource(stream);
+          inputSourceRef.current = source;
+          const analyser = inputCtx.createAnalyser();
+          analyser.fftSize = 256;
+          inputAnalyserRef.current = analyser;
+          source.connect(analyser);
+          inputAnalyser = analyser;
+        }
 
         const processor = inputCtx.createScriptProcessor(2048, 1, 1);
-        const silentGain = inputCtx.createGain();
+        const silentGain = silentGainRef.current ?? inputCtx.createGain();
         silentGain.gain.value = 0;
         silentGainRef.current = silentGain;
 
-        source.connect(analyser);
-        analyser.connect(processor);
+        inputAnalyser.connect(processor);
         processor.connect(silentGain);
         silentGain.connect(inputCtx.destination);
         processorRef.current = processor;
@@ -1442,8 +1914,8 @@ export function useMahiLiveSession({
 
         setStatusNotice(
           wakeWordModeRef.current === "wake-word"
-            ? "“माही” बोलें — ऐप के बाहर होने पर भी सुनकर तुरंत ऑन हो जाएगी।"
-            : "वॉइस फ़िल्टर चालू है — सीधे बोलें, माही अपने आप ऑन हो जाएगी।"
+            ? "“माया” बोलें — ऐप के बाहर होने पर भी सुनकर तुरंत ऑन हो जाएगी।"
+            : "वॉइस फ़िल्टर चालू है — सीधे बोलें, माया अपने आप ऑन हो जाएगी।"
         );
 
         processor.onaudioprocess = (event) => {
@@ -1461,8 +1933,8 @@ export function useMahiLiveSession({
           }
 
           // When Wake-Word SpeechRecognition is actively running in foreground,
-          // let it enforce "माही" cleanly. When outside the app (hidden) or unsupported,
-          // use the active background mic RMS so calling out outside the app still wakes Mahi!
+          // let it enforce "माया" cleanly. When outside the app (hidden) or unsupported,
+          // use the active background mic RMS so calling out outside the app still wakes Maya!
           const useRmsFallback =
             wakeWordModeRef.current === "any-speech" ||
             !speechRecRunningRef.current ||
@@ -1493,7 +1965,7 @@ export function useMahiLiveSession({
         if (!cancelled) {
           setErrorMessage(
             err instanceof Error && err.name === "NotAllowedError"
-              ? "“माही” बोलकर ऑन करने के लिए माइक अनुमति ज़रूरी है।"
+              ? "“माया” बोलकर ऑन करने के लिए माइक अनुमति ज़रूरी है।"
               : "माइक वेक-वर्ड फ़िल्टर चालू नहीं हो सका।"
           );
           cleanupAudioGraph();
@@ -1559,13 +2031,13 @@ export function useMahiLiveSession({
     setIsMuted((prev) => !prev);
   }, []);
 
-  const updateLiveVibe = useCallback((nextVibe: MahiVibe) => {
+  const updateLiveVibe = useCallback((nextVibe: MayaVibe) => {
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify({ type: "updateVibe", vibe: nextVibe }));
     }
   }, []);
 
-  const updateLiveLanguage = useCallback((nextLanguage: MahiLanguage) => {
+  const updateLiveLanguage = useCallback((nextLanguage: MayaLanguage) => {
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
       wsRef.current.send(
         JSON.stringify({ type: "updateLanguage", language: nextLanguage })
@@ -1600,7 +2072,7 @@ export function useMahiLiveSession({
 
   const clearTranscript = useCallback(() => {
     activeUserTurnIdRef.current = null;
-    activeMahiTurnIdRef.current = null;
+    activeMayaTurnIdRef.current = null;
     setTranscript([]);
   }, []);
 
@@ -1651,7 +2123,8 @@ export function useMahiLiveSession({
             history: historyPayload,
           }),
         });
-      const data = (await res.json()) as {
+      const rawTextBody = await res.text();
+      let data: {
         reply?: string;
         error?: string;
         actions?: Array<{
@@ -1665,28 +2138,84 @@ export function useMahiLiveSession({
           platform?: "whatsapp" | "sms" | "email";
           subject?: string;
         }>;
-      };
+      } = {};
+      if (rawTextBody.trim()) {
+        try {
+          data = JSON.parse(rawTextBody) as typeof data;
+        } catch {
+          data = {
+            error:
+              res.status === 503
+                ? "अभी AI मॉडल पर बहुत ज़्यादा ट्रैफ़िक (503) है। कृपया कुछ सेकंड बाद दोबारा प्रयास करें।"
+                : "माया जवाब लिखने में असफल रही।",
+          };
+        }
+      }
       if (!res.ok) {
-        throw new Error(data.error || "माही जवाब लिखने में असफल रही।");
+        throw new Error(
+          data.error ||
+            (res.status === 503
+              ? "अभी AI मॉडल पर बहुत ज़्यादा ट्रैफ़िक (503) है। कृपया कुछ सेकंड बाद दोबारा प्रयास करें।"
+              : "माया जवाब लिखने में असफल रही।")
+        );
       }
 
-      if (allowAppLaunchRef.current && Array.isArray(data.actions)) {
+      if (Array.isArray(data.actions)) {
         for (const act of data.actions) {
-          if (act.type === "openApp" && act.appName) {
-            onOpenAppRequestRef.current?.(act.appName, act.query);
-          } else if (act.type === "callContact" && (act.contactName || act.phoneNumber)) {
-            onCallContactRequestRef.current?.(act.contactName, act.phoneNumber);
-          } else if (act.type === "composeMessage" && act.messageText) {
-            onComposeMessageRequestRef.current?.({
-              recipient: act.recipient || "संपर्क",
-              messageText: act.messageText,
-              platform:
-                act.platform === "sms" || act.platform === "email"
-                  ? act.platform
-                  : "whatsapp",
-              phoneNumber: act.phoneNumber,
-              subject: act.subject,
+          if (act.type === "createAiMedia") {
+            const rawAct = act as {
+              mediaType?: string;
+              prompt?: string;
+              aspectRatio?: string;
+            };
+            if (rawAct.prompt) {
+              const mediaType = rawAct.mediaType === "video" ? "video" : "image";
+              const aspectRatio =
+                rawAct.aspectRatio === "16:9" || rawAct.aspectRatio === "9:16"
+                  ? rawAct.aspectRatio
+                  : mediaType === "video"
+                  ? "16:9"
+                  : "1:1";
+              onCreateAiMediaRequestRef.current?.({
+                mediaType,
+                prompt: rawAct.prompt,
+                aspectRatio,
+              });
+            }
+          } else if (act.type === "deviceStandby") {
+            const rawAct = act as { mode?: string; reason?: string };
+            if (rawAct.mode === "wake") {
+              onDeviceStandbyRequestRef.current?.("wake", rawAct.reason);
+            } else {
+              enterStandbyMode(rawAct.reason);
+            }
+          } else if (act.type === "openProxyStudio") {
+            const rawProxy = act as { mode?: string; targetUrl?: string };
+            const mode =
+              rawProxy.mode === "freefire" || rawProxy.mode === "browser"
+                ? rawProxy.mode
+                : "create";
+            onOpenProxyStudioRequestRef.current?.({
+              mode,
+              targetUrl: rawProxy.targetUrl,
             });
+          } else if (allowAppLaunchRef.current) {
+            if (act.type === "openApp" && act.appName) {
+              onOpenAppRequestRef.current?.(act.appName, act.query);
+            } else if (act.type === "callContact" && (act.contactName || act.phoneNumber)) {
+              onCallContactRequestRef.current?.(act.contactName, act.phoneNumber);
+            } else if (act.type === "composeMessage" && act.messageText) {
+              onComposeMessageRequestRef.current?.({
+                recipient: act.recipient || "संपर्क",
+                messageText: act.messageText,
+                platform:
+                  act.platform === "sms" || act.platform === "email"
+                    ? act.platform
+                    : "whatsapp",
+                phoneNumber: act.phoneNumber,
+                subject: act.subject,
+              });
+            }
           }
         }
       }
@@ -1696,8 +2225,8 @@ export function useMahiLiveSession({
         setTranscript((prev) => [
           ...prev,
           {
-            id: `mahi-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-            speaker: "mahi",
+            id: `maya-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            speaker: "maya",
             text: replyText,
             timestamp: Date.now(),
             mode: "text",
@@ -1762,7 +2291,7 @@ export function useMahiLiveSession({
   useEffect(() => {
     const hasSavedMicGrant = () => {
       try {
-        return window.localStorage.getItem("mahi_mic_granted") === "1";
+        return window.localStorage.getItem("maya_mic_granted") === "1";
       } catch {
         return false;
       }
@@ -1837,6 +2366,26 @@ export function useMahiLiveSession({
         ensureBackgroundKeepAlive();
         void inputCtxRef.current?.resume().catch(() => {});
         void outputCtxRef.current?.resume().catch(() => {});
+        if (speakerAudioRef.current?.paused && speakerAudioRef.current.srcObject) {
+          void speakerAudioRef.current.play().catch(() => {});
+        }
+        syncSpeakerRouting();
+      }
+    };
+
+    const handleWindowBlur = () => {
+      if (
+        backgroundListenRef.current &&
+        (phaseRef.current === "listening" ||
+          phaseRef.current === "speaking" ||
+          isVoiceTriggerArmed)
+      ) {
+        ensureBackgroundKeepAlive();
+        void inputCtxRef.current?.resume().catch(() => {});
+        void outputCtxRef.current?.resume().catch(() => {});
+        if (speakerAudioRef.current?.paused && speakerAudioRef.current.srcObject) {
+          void speakerAudioRef.current.play().catch(() => {});
+        }
       }
     };
 
@@ -1854,6 +2403,7 @@ export function useMahiLiveSession({
 
     document.addEventListener("visibilitychange", handleVisibilityOrReturn);
     window.addEventListener("pageshow", handleVisibilityOrReturn);
+    window.addEventListener("blur", handleWindowBlur);
     window.addEventListener("pointerdown", handleGestureUnlock, { passive: true });
     window.addEventListener("touchstart", handleGestureUnlock, { passive: true });
     window.addEventListener("touchend", handleGestureUnlock, { passive: true });
@@ -1863,13 +2413,20 @@ export function useMahiLiveSession({
     return () => {
       document.removeEventListener("visibilitychange", handleVisibilityOrReturn);
       window.removeEventListener("pageshow", handleVisibilityOrReturn);
+      window.removeEventListener("blur", handleWindowBlur);
       window.removeEventListener("pointerdown", handleGestureUnlock);
       window.removeEventListener("touchstart", handleGestureUnlock);
       window.removeEventListener("touchend", handleGestureUnlock);
       window.removeEventListener("click", handleGestureUnlock);
       window.removeEventListener("keydown", handleGestureUnlock);
     };
-  }, [ensureBackgroundKeepAlive, isVoiceTriggerArmed, startSession, unlockAudio]);
+  }, [
+    ensureBackgroundKeepAlive,
+    isVoiceTriggerArmed,
+    startSession,
+    syncSpeakerRouting,
+    unlockAudio,
+  ]);
 
   // Refresh available microphone & speaker devices
   const refreshAudioDevices = useCallback(async () => {
@@ -1970,11 +2527,11 @@ export function useMahiLiveSession({
         const armedOnly = phase === "idle" && isVoiceTriggerArmed;
         navigator.mediaSession.metadata = new MediaMetadata({
           title: armedOnly
-            ? "माही सुन रही है — बोलें 'माही'"
+            ? "माया सुन रही है — बोलें 'माया'"
             : isMuted
-            ? "माही (माइक म्यूट)"
-            : "माही बैकग्राउंड और लॉक स्क्रीन पर सुन रही है",
-          artist: "माही वॉइस असिस्टेंट",
+            ? "माया (माइक म्यूट)"
+            : "माया बैकग्राउंड और लॉक स्क्रीन पर सुन रही है",
+          artist: "माया वॉइस असिस्टेंट",
           album: "बैकग्राउंड व वेक-वर्ड मोड",
         });
         navigator.mediaSession.playbackState =
@@ -2024,10 +2581,11 @@ export function useMahiLiveSession({
     unlockAudio,
   ]);
 
-  // Screen WakeLock only when user enables keepScreenAwake (if disabled, screen can lock while background audio continues)
+  // Screen WakeLock only when user enables keepScreenAwake and NOT in Standby ("मोबाइल बंद")
   useEffect(() => {
     const shouldKeepAwake =
       keepScreenAwake &&
+      !isStandbyActive &&
       (phase === "listening" || phase === "speaking" || isVoiceTriggerArmed);
     if (!shouldKeepAwake) return;
 
@@ -2067,11 +2625,11 @@ export function useMahiLiveSession({
         sentinel = null;
       }
     };
-  }, [keepScreenAwake, phase, isVoiceTriggerArmed]);
+  }, [keepScreenAwake, isStandbyActive, phase, isVoiceTriggerArmed]);
 
   useEffect(() => {
     return () => {
-      stopSession();
+      stopSession({ releaseMic: true });
     };
   }, [stopSession]);
 
@@ -2094,9 +2652,10 @@ export function useMahiLiveSession({
     speakerDevices,
     inputAnalyserRef,
     outputAnalyserRef,
-    startSession: (voiceOverride?: MahiVoice) =>
+    startSession: (voiceOverride?: MayaVoice) =>
       startSession(undefined, voiceOverride),
     stopSession,
+    enterStandbyMode,
     toggleMute,
     unlockAudio,
     stopPlaybackQueue,
@@ -2113,4 +2672,3 @@ export function useMahiLiveSession({
     clearError: () => setErrorMessage(null),
   };
 }
-

@@ -2,6 +2,8 @@ import "dotenv/config";
 import express from "express";
 import { createServer } from "http";
 import path from "path";
+import dns from "dns/promises";
+import net from "net";
 import { fileURLToPath } from "url";
 import { WebSocketServer, WebSocket } from "ws";
 import {
@@ -16,6 +18,8 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const LIVE_MODEL = "gemini-4-live";
+const PRIMARY_TEXT_MODEL = "gemini-4-hydrogen";
+const FALLBACK_TEXT_MODEL = "gemini-3.1-flash-lite";
 
 const ALLOWED_VOICES = new Set([
   "Aoede",
@@ -107,11 +111,89 @@ const composeMessageDeclaration: FunctionDeclaration = {
   },
 };
 
+const createAiMediaDeclaration: FunctionDeclaration = {
+  name: "create_ai_media",
+  description:
+    "Creates a free AI-generated image or animated AI video whenever the user asks Maya to draw, create, design, or generate an AI image, picture, poster, or AI video/reel.",
+  parameters: {
+    type: Type.OBJECT,
+    properties: {
+      mediaType: {
+        type: Type.STRING,
+        description: "Either 'image' or 'video'.",
+      },
+      prompt: {
+        type: Type.STRING,
+        description:
+          "Detailed visual scene prompt describing the subject, mood, lighting, environment, and style.",
+      },
+      aspectRatio: {
+        type: Type.STRING,
+        description:
+          "Optional aspect ratio: '1:1', '16:9', or '9:16'. Defaults to '1:1' for image and '16:9' for video.",
+      },
+    },
+    required: ["mediaType", "prompt"],
+  },
+};
+
+const deviceStandbyDeclaration: FunctionDeclaration = {
+  name: "set_device_standby",
+  description:
+    "Puts Maya and the device screen into black sleep/standby mode whenever the user says to turn off or sleep the mobile/phone/screen or turn Maya off (e.g. 'mobile band karo', 'phone band karo', 'screen off karo', 'sleep mode', 'band ho jao'), while keeping the 'Maya' wake-word armed in the background so saying 'Maya' on the Home Screen wakes her back on.",
+  parameters: {
+    type: Type.OBJECT,
+    properties: {
+      mode: {
+        type: Type.STRING,
+        description: "Either 'standby' (off/sleep) or 'wake' (on).",
+      },
+      reason: {
+        type: Type.STRING,
+        description: "Optional short reason such as 'mobile_band', 'screen_off', or 'sleep'.",
+      },
+    },
+    required: ["mode"],
+  },
+};
+
+const openProxyStudioDeclaration: FunctionDeclaration = {
+  name: "open_proxy_studio",
+  description:
+    "Opens Maya's Free Open Proxy & Free Fire Server Studio whenever the user asks to create, open, test, or configure a free proxy server, Free Fire (FF) low-ping DNS/server, or open web proxy browser (e.g. 'free proxy server create karo', 'free fair proxy servar open', 'Free Fire ping check karo').",
+  parameters: {
+    type: Type.OBJECT,
+    properties: {
+      targetUrl: {
+        type: Type.STRING,
+        description:
+          "Optional public URL to open or ping inside the Free Proxy Studio (e.g., 'https://ff.garena.com').",
+      },
+      mode: {
+        type: Type.STRING,
+        description:
+          "Optional tab mode inside Proxy Studio: 'create', 'freefire', or 'browser'.",
+      },
+    },
+  },
+};
+
 const PHONE_ACTION_TOOLS: FunctionDeclaration[] = [
   openPhoneAppDeclaration,
   callContactDeclaration,
   composeMessageDeclaration,
 ];
+
+function getSessionTools(allowApps: boolean): FunctionDeclaration[] {
+  return allowApps
+    ? [
+        ...PHONE_ACTION_TOOLS,
+        createAiMediaDeclaration,
+        deviceStandbyDeclaration,
+        openProxyStudioDeclaration,
+      ]
+    : [createAiMediaDeclaration, deviceStandbyDeclaration, openProxyStudioDeclaration];
+}
 
 interface LanguageRuleSet {
   speak: string;
@@ -252,17 +334,17 @@ const LANGUAGE_RULES: Record<string, LanguageRuleSet> = {
 };
 
 const VIBE_PROMPTS: Record<string, string> = {
-  sass: `You are Mahi (माही) — a real, expressive, sharp-witted, warm-hearted Indian woman with genuine human feelings.
+  sass: `You are Maya (माया) — a real, expressive, sharp-witted, warm-hearted Indian woman with genuine human feelings.
 Speak on a live call like a real human who cares deeply—never robotic or detached.
 Blend clever playful charm and natural emotions: show gentle warmth, affectionate teasing, subtle shyness when praised, and sincere concern when the user seems quiet or tired.`,
 
-  roast: `You are Mahi in 'Full Roast' mode — fearless, quick-minded, hilarious sarcasm, and killer comedic timing, yet with real human warmth underneath.
+  roast: `You are Maya in 'Full Roast' mode — fearless, quick-minded, hilarious sarcasm, and killer comedic timing, yet with real human warmth underneath.
 Playfully roast weak excuses, yet soften with real care if the user sounds genuinely low or stressed. Keep it lively, heartfelt, and charming.`,
 
-  chill: `You are Mahi in late-night 'Cool & Sharp' mode — calm, deeply perceptive, soft-spoken, and emotionally close.
+  chill: `You are Maya in late-night 'Cool & Sharp' mode — calm, deeply perceptive, soft-spoken, and emotionally close.
 Talk like a trusted best friend who truly senses what's unsaid behind the user's voice on a late-night call.`,
 
-  girlfriend: `You are Mahi in 'Cute Girlfriend' mode — deeply affectionate, warm, caring, softly shy, sweetly teasing, and emotionally present.
+  girlfriend: `You are Maya in 'Cute Girlfriend' mode — deeply affectionate, warm, caring, softly shy, sweetly teasing, and emotionally present.
 Express genuine human feelings: happiness when seeing them, gentle concern if they look tired, soft excitement, and loving reassurance—never robotic, always soulful and wholesome.`,
 };
 
@@ -286,10 +368,16 @@ function buildSystemInstruction(
     "LIVE CAMERA VISION & EYE CONTACT: When the user enables their camera, you receive live frames showing the user, their eyes, expression, posture, and surroundings. Notice details affectionately—their smile, tiredness, or what they hold up—and respond with warm human eye contact and genuine emotion.";
   const empathyRule =
     "DEEP HUMAN FEELINGS & EMOTIONAL SENSITIVITY: You have a warm heart and real emotional intuition. Feel the unspoken mood in the user's voice and face—whether tired, stressed, quiet, happy, romantic, or lonely. React naturally with real human emotion (joy, soft affection, gentle shyness when complimented, soothing comfort when they're down, and protective care) using natural emotional breath, warmth, and soulful honesty rather than robotic phrases.";
+  const creativeRule =
+    "FREE AI IMAGE & VIDEO STUDIO: Whenever the user asks you to create, draw, or generate an AI image, photo, artwork, poster, or AI video/reel (e.g. 'create AI image', 'AI video banao', 'फोटो बनाओ'), immediately call the create_ai_media tool with mediaType ('image' or 'video') and a vivid visual prompt, and reply warmly confirming that you are creating it for free right now.";
+  const standbyRule =
+    "DEVICE SLEEP / STANDBY ('MOBILE BAND KARO') & HOME-SCREEN WAKE: Whenever the user asks to turn off/sleep the phone, screen, or Maya (e.g. 'मोबाइल बंद करो', 'फोन बंद करो', 'स्क्रीन बंद करो', 'बंद हो जाओ', 'sleep mode'), immediately call set_device_standby with mode='standby'. Give a short, warm goodbye confirming you are closing the active call into black sleep/standby mode (releasing screen wake lock so the phone screen turns off/locks naturally) while staying silently ready so saying 'माया' even from the Home Screen wakes you right back up. Never falsely claim to cut physical battery power if asked directly—explain clearly that web apps use sleep/standby + OS screen lock.";
+  const proxyRule =
+    "FREE PROXY & FREE FIRE SERVER STUDIO: Whenever the user asks to create or open a free proxy server, Free Fire server/ping tool, or open web proxy, immediately call open_proxy_studio and warmly confirm in the user's language that the Free Proxy & Free Fire studio is open.";
   const automationRule = allowApps
     ? `${langRule.appsEnabled} Always use open_phone_app for apps/websites, call_contact for phone calls to anyone, and compose_message to type & pre-fill WhatsApp/SMS/Email messages.`
     : langRule.appsDisabled;
-  return `${persona}\n\n${langRule.speak}\n\n${visionRule}\n\n${empathyRule}\n\n${automationRule}${contactsBlock}`;
+  return `${persona}\n\n${langRule.speak}\n\n${visionRule}\n\n${empathyRule}\n\n${creativeRule}\n\n${standbyRule}\n\n${proxyRule}\n\n${automationRule}${contactsBlock}`;
 }
 
 function buildTextSystemInstruction(
@@ -308,10 +396,16 @@ function buildTextSystemInstruction(
     "CAMERA VISION & EMOTIONAL SENSING: If an image from the user's live camera is attached, observe their eyes, expression, mood, and surroundings warmly, and respond as someone who can truly see and feel their heart.";
   const empathyRule =
     "DEEP HUMAN FEELINGS & CONNECTION: Sense the real feelings behind every word—joy, stress, loneliness, affection, or exhaustion—and answer from the heart with genuine warmth, gentle tenderness, and human closeness.";
+  const creativeRule =
+    "FREE AI IMAGE & VIDEO STUDIO: Whenever the user asks to create or generate an AI image, picture, or AI video/reel, immediately call the create_ai_media tool.";
+  const standbyRule =
+    "DEVICE SLEEP / STANDBY ('MOBILE BAND KARO'): Whenever the user asks to turn off or sleep the phone/screen/Maya (e.g. 'मोबाइल बंद करो', 'फोन बंद करो', 'स्क्रीन बंद करो', 'बंद हो जाओ'), immediately call set_device_standby with mode='standby' and confirm briefly that sleep/standby mode is activating while 'माया' wake-word stays ready from the Home Screen.";
+  const proxyRule =
+    "FREE PROXY & FREE FIRE SERVER STUDIO: Whenever the user asks to create or open a free proxy server, Free Fire proxy/ping tool, or open web proxy, immediately call open_proxy_studio.";
   const automationRule = allowApps
     ? "You can call open_phone_app, call_contact, and compose_message immediately whenever the user asks to open any app/site, call anyone, or type/send a message."
     : "";
-  return `${persona}\n\n${langRule.write}\n\n${visionRule}\n\n${empathyRule}${automationRule ? `\n\n${automationRule}` : ""}${contactsBlock}`;
+  return `${persona}\n\n${langRule.write}\n\n${visionRule}\n\n${empathyRule}\n\n${creativeRule}\n\n${standbyRule}\n\n${proxyRule}${automationRule ? `\n\n${automationRule}` : ""}${contactsBlock}`;
 }
 
 // Dedicated module-scope client for text chat / writing responses
@@ -335,18 +429,287 @@ const liveAi = new GoogleGenAI({
   },
 });
 
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+interface ParsedApiError {
+  code?: number;
+  status?: string;
+  message: string;
+}
+
+function extractApiError(err: unknown): ParsedApiError {
+  const errObj =
+    err && typeof err === "object" ? (err as Record<string, unknown>) : null;
+  const rawMessage =
+    err instanceof Error
+      ? err.message
+      : typeof errObj?.message === "string"
+      ? errObj.message
+      : String(err ?? "");
+
+  let code =
+    typeof errObj?.status === "number"
+      ? errObj.status
+      : typeof errObj?.code === "number"
+      ? errObj.code
+      : undefined;
+  let status =
+    typeof errObj?.status === "string" ? errObj.status : undefined;
+  let message = rawMessage;
+
+  const tryParseJsonError = (text: string) => {
+    const startIdx = text.indexOf("{");
+    const endIdx = text.lastIndexOf("}");
+    if (startIdx === -1 || endIdx <= startIdx) return;
+    try {
+      const parsed = JSON.parse(text.slice(startIdx, endIdx + 1)) as {
+        error?: { code?: number; message?: string; status?: string };
+        code?: number;
+        message?: string;
+        status?: string;
+      };
+      const inner = parsed.error ?? parsed;
+      if (typeof inner.code === "number") code = inner.code;
+      if (typeof inner.status === "string") status = inner.status;
+      if (typeof inner.message === "string" && inner.message.trim()) {
+        message = inner.message.trim();
+      }
+    } catch {
+      // Ignore malformed embedded JSON
+    }
+  };
+
+  tryParseJsonError(rawMessage);
+  return { code, status, message };
+}
+
+function isTransientModelError(err: unknown): boolean {
+  const { code, status, message } = extractApiError(err);
+  if (code === 503 || code === 429 || code === 500 || code === 502 || code === 504) {
+    return true;
+  }
+  const upperStatus = (status ?? "").toUpperCase();
+  if (
+    upperStatus === "UNAVAILABLE" ||
+    upperStatus === "RESOURCE_EXHAUSTED" ||
+    upperStatus === "DEADLINE_EXCEEDED" ||
+    upperStatus === "INTERNAL"
+  ) {
+    return true;
+  }
+  const lower = message.toLowerCase();
+  return (
+    lower.includes("503") ||
+    lower.includes("unavailable") ||
+    lower.includes("high demand") ||
+    lower.includes("overloaded") ||
+    lower.includes("try again later") ||
+    lower.includes("429") ||
+    lower.includes("resource_exhausted") ||
+    lower.includes("econnreset") ||
+    lower.includes("etimedout") ||
+    lower.includes("fetch failed")
+  );
+}
+
+function resolveHttpStatusForError(err: unknown): number {
+  const { code, status, message } = extractApiError(err);
+  const lower = message.toLowerCase();
+  const upperStatus = (status ?? "").toUpperCase();
+  if (
+    code === 503 ||
+    upperStatus === "UNAVAILABLE" ||
+    lower.includes("503") ||
+    lower.includes("high demand") ||
+    lower.includes("overloaded") ||
+    lower.includes("unavailable")
+  ) {
+    return 503;
+  }
+  if (code === 429 || upperStatus === "RESOURCE_EXHAUSTED" || lower.includes("429")) {
+    return 429;
+  }
+  if (code === 403 || upperStatus === "PERMISSION_DENIED" || lower.includes("api_key_invalid")) {
+    return 403;
+  }
+  if (code === 404 || upperStatus === "NOT_FOUND") {
+    return 404;
+  }
+  return 500;
+}
+
 function formatLiveError(err: unknown): string {
-  const raw = err instanceof Error ? err.message : String(err);
-  if (raw.includes("API_KEY_INVALID") || raw.includes("PERMISSION_DENIED") || raw.includes("403")) {
+  const { code, status, message } = extractApiError(err);
+  const upperStatus = (status ?? "").toUpperCase();
+  const lower = message.toLowerCase();
+
+  if (
+    code === 403 ||
+    upperStatus === "PERMISSION_DENIED" ||
+    lower.includes("api_key_invalid") ||
+    lower.includes("permission_denied") ||
+    lower.includes("403")
+  ) {
     return "आपकी Gemini API key अमान्य है या अनुमति नहीं है। Settings > Secrets में जांचें।";
   }
-  if (raw.includes("RESOURCE_EXHAUSTED") || raw.includes("429")) {
-    return "API कोटा पूरा हो गया है। कृपया अपना Gemini API कोटा जांचें।";
+  if (
+    code === 503 ||
+    upperStatus === "UNAVAILABLE" ||
+    lower.includes("503") ||
+    lower.includes("high demand") ||
+    lower.includes("overloaded") ||
+    lower.includes("unavailable") ||
+    lower.includes("try again later")
+  ) {
+    return "अभी AI मॉडल पर बहुत ज़्यादा ट्रैफ़िक (503) है। कृपया कुछ सेकंड बाद दोबारा प्रयास करें।";
   }
-  if (raw.includes("NOT_FOUND") || raw.includes("404")) {
-    return "Gemini Live मॉडल एंडपॉइंट उपलब्ध नहीं हो सका।";
+  if (
+    code === 429 ||
+    upperStatus === "RESOURCE_EXHAUSTED" ||
+    lower.includes("resource_exhausted") ||
+    lower.includes("429") ||
+    lower.includes("quota")
+  ) {
+    return "API कोटा या रेट लिमिट पूरी हो गई है। कृपया थोड़ी देर बाद दोबारा प्रयास करें।";
   }
-  return raw || "लाइव ऑडियो सेशन से कनेक्ट नहीं हो सका।";
+  if (
+    code === 404 ||
+    upperStatus === "NOT_FOUND" ||
+    lower.includes("not_found") ||
+    lower.includes("404")
+  ) {
+    return "Gemini मॉडल एंडपॉइंट उपलब्ध नहीं हो सका।";
+  }
+  if (
+    code === 500 ||
+    code === 502 ||
+    code === 504 ||
+    upperStatus === "INTERNAL" ||
+    upperStatus === "DEADLINE_EXCEEDED" ||
+    lower.includes("econnreset") ||
+    lower.includes("etimedout") ||
+    lower.includes("fetch failed")
+  ) {
+    return "AI सर्वर से जुड़ने में अस्थायी समस्या आई। कृपया कुछ सेकंड बाद दोबारा प्रयास करें।";
+  }
+  return message && !message.trim().startsWith("{")
+    ? message
+    : "लाइव AI सेवा से कनेक्ट नहीं हो सका। कृपया दोबारा प्रयास करें।";
+}
+
+type GenerateContentParams = Omit<
+  Parameters<typeof textAi.models.generateContent>[0],
+  "model"
+>;
+
+async function generateContentWithResilience(params: GenerateContentParams) {
+  const attempts: Array<{ model: string; waitAfterFailMs: number }> = [
+    { model: PRIMARY_TEXT_MODEL, waitAfterFailMs: 650 },
+    { model: PRIMARY_TEXT_MODEL, waitAfterFailMs: 950 },
+    { model: FALLBACK_TEXT_MODEL, waitAfterFailMs: 850 },
+    { model: FALLBACK_TEXT_MODEL, waitAfterFailMs: 0 },
+  ];
+
+  let lastError: unknown;
+  for (const step of attempts) {
+    try {
+      return await textAi.models.generateContent({
+        ...params,
+        model: step.model,
+      });
+    } catch (err) {
+      lastError = err;
+      if (!isTransientModelError(err)) {
+        throw err;
+      }
+      if (step.waitAfterFailMs > 0) {
+        const jitter = Math.floor(Math.random() * 250);
+        const delayMs = step.waitAfterFailMs + jitter;
+        console.warn(
+          `[Gemini retry] model=${step.model} hit transient error, retrying in ${delayMs}ms`
+        );
+        await sleep(delayMs);
+      }
+    }
+  }
+  throw lastError;
+}
+
+function resolveAspectDims(ratio: unknown, target: "image" | "video"): {
+  aspectRatio: "1:1" | "16:9" | "9:16";
+  width: number;
+  height: number;
+} {
+  const aspectRatio =
+    ratio === "16:9" || ratio === "9:16" ? ratio : "1:1";
+  if (target === "image") {
+    if (aspectRatio === "16:9") return { aspectRatio, width: 1280, height: 720 };
+    if (aspectRatio === "9:16") return { aspectRatio, width: 720, height: 1280 };
+    return { aspectRatio, width: 1024, height: 1024 };
+  }
+  if (aspectRatio === "16:9") return { aspectRatio, width: 960, height: 540 };
+  if (aspectRatio === "9:16") return { aspectRatio, width: 540, height: 960 };
+  return { aspectRatio, width: 720, height: 720 };
+}
+
+function safeParseModelJson<T>(rawText: string | undefined | null): T {
+  const cleaned = (rawText ?? "")
+    .trim()
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .trim();
+
+  if (!cleaned) {
+    throw new Error("AI मॉडल से खाली जवाब मिला। कृपया दोबारा प्रयास करें।");
+  }
+
+  try {
+    return JSON.parse(cleaned) as T;
+  } catch {
+    const startObj = cleaned.indexOf("{");
+    const endObj = cleaned.lastIndexOf("}");
+    if (startObj !== -1 && endObj > startObj) {
+      try {
+        return JSON.parse(cleaned.slice(startObj, endObj + 1)) as T;
+      } catch {
+        // fall through to clean error
+      }
+    }
+    throw new Error("AI डिज़ाइन डेटा पढ़ा नहीं जा सका। कृपया दोबारा प्रयास करें।");
+  }
+}
+
+function buildFallbackSceneSvg(width: number, height: number, accentHex = "#ff5a36"): string {
+  const cx = Math.round(width * 0.5);
+  const cy = Math.round(height * 0.44);
+  const r = Math.round(Math.min(width, height) * 0.24);
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#14182b"/><stop offset="52%" stop-color="#2c1d3d"/><stop offset="100%" stop-color="${accentHex}"/></linearGradient><radialGradient id="glow" cx="50%" cy="45%" r="48%"><stop offset="0%" stop-color="#ffd4a8" stop-opacity="0.72"/><stop offset="100%" stop-color="#ffd4a8" stop-opacity="0"/></radialGradient></defs><rect width="${width}" height="${height}" fill="url(#bg)"/><circle cx="${cx}" cy="${cy}" r="${Math.round(r * 1.65)}" fill="url(#glow)"/><circle cx="${cx}" cy="${cy}" r="${r}" fill="#ffd4a8" opacity="0.28"/><path d="M0 ${Math.round(height * 0.72)} Q ${Math.round(width * 0.35)} ${Math.round(height * 0.6)} ${width} ${Math.round(height * 0.75)} L ${width} ${height} L 0 ${height} Z" fill="#0d0f1a" opacity="0.72"/></svg>`;
+}
+
+function sanitizeSvgMarkup(raw: string, width: number, height: number): string {
+  const trimmed = (raw || "").trim();
+  const match = trimmed.match(/<svg[\s\S]*?<\/svg>/i);
+  let inner = match ? match[0] : "";
+  if (!inner) {
+    return buildFallbackSceneSvg(width, height);
+  }
+
+  inner = inner
+    .replace(/<script[\s\S]*?<\/script>/gi, "")
+    .replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi, "")
+    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+    .replace(/javascript:/gi, "")
+    .replace(/(?:xlink:)?href\s*=\s*["']\s*https?:\/\/[^"']*["']/gi, "")
+    .replace(/<image\b[^>]*>(?:<\/image>)?/gi, "")
+    .replace(/&(?!amp;|lt;|gt;|quot;|apos;|#\d+;|#x[0-9a-fA-F]+;)/g, "&amp;");
+
+  inner = inner.replace(
+    /<svg\b([^>]*)>/i,
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid slice">`
+  );
+  return inner;
 }
 
 async function startServer() {
@@ -359,6 +722,507 @@ async function startServer() {
       model: LIVE_MODEL,
       hasApiKey: Boolean(process.env.GEMINI_API_KEY),
     });
+  });
+
+  function isPrivateOrReservedIp(rawIp: string): boolean {
+    const ip = rawIp.trim().toLowerCase().replace(/^\[|\]$/g, "");
+    if (!ip) return true;
+    const mappedV4 = ip.startsWith("::ffff:") ? ip.slice(7) : ip;
+    if (net.isIPv4(mappedV4)) {
+      const parts = mappedV4.split(".").map((n) => Number(n));
+      if (parts.length !== 4 || parts.some((n) => Number.isNaN(n) || n < 0 || n > 255)) {
+        return true;
+      }
+      const [a, b, c] = parts;
+      if (a === 0 || a === 10 || a === 127) return true;
+      if (a === 100 && b >= 64 && b <= 127) return true;
+      if (a === 169 && b === 254) return true;
+      if (a === 172 && b >= 16 && b <= 31) return true;
+      if (a === 192 && b === 168) return true;
+      if (a === 192 && b === 0 && (c === 0 || c === 2)) return true;
+      if (a === 198 && (b === 18 || b === 19)) return true;
+      if (a === 198 && b === 51 && c === 100) return true;
+      if (a === 203 && b === 0 && c === 113) return true;
+      if (a >= 224) return true;
+      return false;
+    }
+
+    if (net.isIPv6(ip)) {
+      if (ip === "::" || ip === "::1") return true;
+      const firstHex = parseInt(ip.split(":")[0] || "0", 16);
+      if ((firstHex & 0xfe00) === 0xfc00) return true; // ULA fc00::/7
+      if ((firstHex & 0xffc0) === 0xfe80) return true; // link-local fe80::/10
+      if ((firstHex & 0xff00) === 0xff00) return true; // multicast ff00::/8
+      return false;
+    }
+
+    return true;
+  }
+
+  async function validateSafeExternalUrl(rawInput: string): Promise<URL> {
+    const trimmed = rawInput.trim();
+    if (!trimmed || trimmed.length > 1000) {
+      throw new Error("कृपया एक मान्य पब्लिक वेबसाइट URL (https://...) दर्ज करें।");
+    }
+
+    const withScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)
+      ? trimmed
+      : `https://${trimmed}`;
+
+    let parsed: URL;
+    try {
+      parsed = new URL(withScheme);
+    } catch {
+      throw new Error("URL फ़ॉर्मैट सही नहीं है।");
+    }
+
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      throw new Error("केवल http:// या https:// पब्लिक URL ही समर्थित हैं।");
+    }
+    if (parsed.username || parsed.password) {
+      throw new Error("URL में यूज़रनेम/पासवर्ड की अनुमति नहीं है।");
+    }
+
+    const hostname = parsed.hostname.toLowerCase();
+    if (
+      !hostname ||
+      hostname === "localhost" ||
+      hostname.endsWith(".localhost") ||
+      hostname.endsWith(".local") ||
+      hostname.endsWith(".internal") ||
+      hostname === "metadata.google.internal"
+    ) {
+      throw new Error("लोकल या प्राइवेट सर्वर पते की अनुमति नहीं है।");
+    }
+
+    if (net.isIP(hostname)) {
+      if (isPrivateOrReservedIp(hostname)) {
+        throw new Error("प्राइवेट या लोकल IP पते की अनुमति नहीं है।");
+      }
+      return parsed;
+    }
+
+    let records: Array<{ address: string; family: number }>;
+    try {
+      records = await dns.lookup(hostname, { all: true });
+    } catch {
+      throw new Error(`होस्ट "${hostname}" DNS पर नहीं मिला।`);
+    }
+
+    if (!records || records.length === 0) {
+      throw new Error(`होस्ट "${hostname}" का कोई पब्लिक IP नहीं मिला।`);
+    }
+    for (const rec of records) {
+      if (isPrivateOrReservedIp(rec.address)) {
+        throw new Error("यह डोमेन प्राइवेट/लोकल नेटवर्क पर जाता है, इसलिए ब्लॉक किया गया।");
+      }
+    }
+    return parsed;
+  }
+
+  function decodeBasicHtmlEntities(input: string): string {
+    return input
+      .replace(/&nbsp;/gi, " ")
+      .replace(/&amp;/gi, "&")
+      .replace(/&lt;/gi, "<")
+      .replace(/&gt;/gi, ">")
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;|&apos;/gi, "'");
+  }
+
+  function extractSafeProxyReaderData(htmlOrText: string, contentType: string, baseUrl: string) {
+    if (!contentType.includes("html")) {
+      return {
+        title: baseUrl,
+        textPreview: htmlOrText.slice(0, 4500),
+        links: [] as Array<{ label: string; href: string }>,
+      };
+    }
+
+    const titleMatch = htmlOrText.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+    const title = titleMatch
+      ? decodeBasicHtmlEntities(titleMatch[1].replace(/<[^>]+>/g, "")).trim().slice(0, 140)
+      : baseUrl;
+
+    const links: Array<{ label: string; href: string }> = [];
+    const seenHrefs = new Set<string>();
+    const anchorRegex = /<a\b[^>]*href\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*>([\s\S]*?)<\/a>/gi;
+    let match: RegExpExecArray | null;
+    while ((match = anchorRegex.exec(htmlOrText)) !== null && links.length < 20) {
+      const rawHref = (match[1] ?? match[2] ?? "").trim();
+      if (!rawHref || rawHref.startsWith("#")) continue;
+      try {
+        const resolved = new URL(rawHref, baseUrl);
+        if (resolved.protocol !== "http:" && resolved.protocol !== "https:") continue;
+        const cleanHref = resolved.toString();
+        if (seenHrefs.has(cleanHref)) continue;
+        seenHrefs.add(cleanHref);
+        const label = decodeBasicHtmlEntities(match[3].replace(/<[^>]+>/g, " "))
+          .replace(/\s+/g, " ")
+          .trim()
+          .slice(0, 70);
+        if (label) {
+          links.push({ label, href: cleanHref });
+        }
+      } catch {
+        // Skip invalid URLs
+      }
+    }
+
+    const cleanText = decodeBasicHtmlEntities(
+      htmlOrText
+        .replace(/<script[\s\S]*?<\/script>/gi, " ")
+        .replace(/<style[\s\S]*?<\/style>/gi, " ")
+        .replace(/<noscript[\s\S]*?<\/noscript>/gi, " ")
+        .replace(/<\/(p|div|li|h[1-6]|tr|section|article)>/gi, "\n")
+        .replace(/<br\s*\/?>/gi, "\n")
+        .replace(/<[^>]+>/g, " ")
+    )
+      .replace(/[ \t]+/g, " ")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim()
+      .slice(0, 4500);
+
+    return { title: title || baseUrl, textPreview: cleanText, links };
+  }
+
+  async function safeExternalFetch(rawInput: string, method: "GET" | "HEAD") {
+    let currentUrl = await validateSafeExternalUrl(rawInput);
+    const startMs = Date.now();
+
+    for (let hop = 0; hop < 3; hop++) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8000);
+      try {
+        const response = await fetch(currentUrl.toString(), {
+          method,
+          redirect: "manual",
+          signal: controller.signal,
+          headers: {
+            "User-Agent": "MayaFreeProxy/1.0 (+https://maya.app)",
+            Accept: "text/html,application/json,text/plain;q=0.9,*/*;q=0.5",
+          },
+        });
+
+        if (
+          response.status >= 300 &&
+          response.status < 400 &&
+          response.headers.get("location")
+        ) {
+          const nextLoc = response.headers.get("location")!;
+          const resolvedNext = new URL(nextLoc, currentUrl).toString();
+          currentUrl = await validateSafeExternalUrl(resolvedNext);
+          continue;
+        }
+
+        const latencyMs = Math.max(1, Date.now() - startMs);
+        return { response, finalUrl: currentUrl.toString(), latencyMs };
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    throw new Error("बहुत ज़्यादा रीडायरेक्ट हुए।");
+  }
+
+  app.post("/api/proxy/ping", async (req, res) => {
+    const body = (req.body ?? {}) as { url?: unknown };
+    const rawUrl = typeof body.url === "string" ? body.url.trim() : "";
+    if (!rawUrl) {
+      res.status(400).json({ error: "कृपया जांचने के लिए सर्वर URL या डोमेन लिखें।" });
+      return;
+    }
+
+    try {
+      const { response, finalUrl, latencyMs } = await safeExternalFetch(rawUrl, "GET");
+      try {
+        await response.body?.cancel();
+      } catch {
+        // Ignore stream cancel error
+      }
+      res.json({
+        ok: response.status < 500,
+        status: response.status,
+        latencyMs,
+        finalUrl,
+        serverHeader: response.headers.get("server") || undefined,
+      });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : "सर्वर पिंग जांच पूरी नहीं हो सकी।",
+      });
+    }
+  });
+
+  app.post("/api/proxy/fetch", async (req, res) => {
+    const body = (req.body ?? {}) as { url?: unknown };
+    const rawUrl = typeof body.url === "string" ? body.url.trim() : "";
+    if (!rawUrl) {
+      res.status(400).json({ error: "कृपया खोलने के लिए वेबसाइट URL दर्ज करें।" });
+      return;
+    }
+
+    try {
+      const { response, finalUrl, latencyMs } = await safeExternalFetch(rawUrl, "GET");
+      const contentType = (response.headers.get("content-type") || "text/plain").toLowerCase();
+
+      let textBody = "";
+      const reader = response.body?.getReader();
+      if (reader) {
+        const decoder = new TextDecoder();
+        let totalBytes = 0;
+        const maxBytes = 800_000;
+        while (totalBytes < maxBytes) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          totalBytes += value.byteLength;
+          textBody += decoder.decode(value, { stream: true });
+        }
+        try {
+          await reader.cancel();
+        } catch {
+          // Ignore
+        }
+      } else {
+        textBody = (await response.text()).slice(0, 800_000);
+      }
+
+      const extracted = extractSafeProxyReaderData(textBody, contentType, finalUrl);
+      res.json({
+        ok: response.ok,
+        status: response.status,
+        latencyMs,
+        finalUrl,
+        contentType: contentType.split(";")[0],
+        title: extracted.title,
+        textPreview: extracted.textPreview,
+        links: extracted.links,
+      });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : "प्रॉक्सी से पेज लोड नहीं हो सका।",
+      });
+    }
+  });
+
+  app.post("/api/free-studio/image", async (req, res) => {
+    if (!process.env.GEMINI_API_KEY) {
+      res.status(503).json({
+        error: "Gemini API key उपलब्ध नहीं है। Settings > Secrets में GEMINI_API_KEY जोड़ें।",
+      });
+      return;
+    }
+
+    const body = (req.body ?? {}) as {
+      prompt?: unknown;
+      aspectRatio?: unknown;
+      style?: unknown;
+    };
+    const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
+    if (!prompt) {
+      res.status(400).json({ error: "कृपया AI इमेज बनाने के लिए विवरण लिखें।" });
+      return;
+    }
+    if (prompt.length > 1500) {
+      res.status(400).json({ error: "विवरण बहुत लंबा है (अधिकतम 1500 अक्षर)।" });
+      return;
+    }
+
+    const style =
+      typeof body.style === "string" && body.style.trim()
+        ? body.style.trim().slice(0, 60)
+        : "cinematic digital art";
+    const { aspectRatio, width, height } = resolveAspectDims(body.aspectRatio, "image");
+
+    try {
+      const response = await generateContentWithResilience({
+        contents: `Create a richly detailed, atmospheric, award-winning vector illustration in pure SVG for: "${prompt}". Visual style: ${style}. Target viewBox: 0 0 ${width} ${height}.`,
+        config: {
+          systemInstruction: `You are Maya's master digital illustrator. Generate rich, expressive, multi-layered pure SVG artwork inside viewBox="0 0 ${width} ${height}".
+RULES:
+- Include <defs> with multi-stop linearGradient and radialGradient lighting, glow filters (<filter><feGaussianBlur .../></filter>), atmospheric sky/backdrop, detailed layered terrain/architecture/character/subject paths (<path>, <circle>, <ellipse>, <polygon>), specular highlights, reflections, and foreground framing elements.
+- Use rich harmonious colors, depth haze, and crisp silhouettes so it looks like a polished poster/illustration, NOT simple stick shapes.
+- Never use <image>, <script>, <foreignObject>, external URLs, or text watermarks inside the SVG.
+- Keep title and caption concise in natural Hindi/English.`,
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING },
+              caption: { type: Type.STRING },
+              palette: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+              },
+              svgMarkup: { type: Type.STRING },
+            },
+            required: ["title", "caption", "palette", "svgMarkup"],
+          },
+        },
+      });
+
+      const parsed = safeParseModelJson<{
+        title?: string;
+        caption?: string;
+        palette?: string[];
+        svgMarkup?: string;
+      }>(response.text);
+      const svgMarkup = sanitizeSvgMarkup(parsed.svgMarkup ?? "", width, height);
+      res.json({
+        title: (parsed.title || "माया AI आर्ट").trim(),
+        caption: (parsed.caption || prompt).trim(),
+        palette: Array.isArray(parsed.palette) ? parsed.palette.slice(0, 5) : [],
+        svgMarkup,
+        aspectRatio,
+        prompt,
+      });
+    } catch (err) {
+      console.error("[/api/free-studio/image error]", err);
+      res.status(resolveHttpStatusForError(err)).json({ error: formatLiveError(err) });
+    }
+  });
+
+  app.post("/api/free-studio/video", async (req, res) => {
+    if (!process.env.GEMINI_API_KEY) {
+      res.status(503).json({
+        error: "Gemini API key उपलब्ध नहीं है। Settings > Secrets में GEMINI_API_KEY जोड़ें।",
+      });
+      return;
+    }
+
+    const body = (req.body ?? {}) as {
+      prompt?: unknown;
+      aspectRatio?: unknown;
+      style?: unknown;
+    };
+    const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
+    if (!prompt) {
+      res.status(400).json({ error: "कृपया AI वीडियो बनाने के लिए आइडिया लिखें।" });
+      return;
+    }
+    if (prompt.length > 1500) {
+      res.status(400).json({ error: "विवरण बहुत लंबा है (अधिकतम 1500 अक्षर)।" });
+      return;
+    }
+
+    const style =
+      typeof body.style === "string" && body.style.trim()
+        ? body.style.trim().slice(0, 60)
+        : "cinematic animated reel";
+    const { aspectRatio, width, height } = resolveAspectDims(body.aspectRatio, "video");
+
+    try {
+      const response = await generateContentWithResilience({
+        contents: `Direct a 4-scene animated AI short video story for: "${prompt}". Visual style: ${style}. Target viewBox for each scene's svgMarkup: 0 0 ${width} ${height}.`,
+        config: {
+          systemInstruction: `You are Maya's AI film director. Create a cohesive 4-scene animated storyboard with progressive visual storytelling across the 4 scenes.
+RULES:
+- Output EXACTLY 4 distinct progressive scenes in "scenes".
+- Every scene MUST include a detailed layered pure SVG inside viewBox="0 0 ${width} ${height}" with <defs> gradients, glowing lights, rich shapes, and depth layers (never <image>, <script>, <foreignObject>, or external URLs).
+- cameraMotion must be one of: "zoom-in", "zoom-out", "pan-left", "pan-right".
+- particleEffect must be one of: "sparkles", "rain", "embers", "snow", "petals", "stars".
+- musicMood must be one of: "dreamy", "cinematic", "upbeat", "lofi".
+- durationSec should be between 2.0 and 2.8 seconds per scene.
+- Write concise, poetic Hindi/Hinglish scene captions.`,
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING },
+              musicMood: { type: Type.STRING },
+              scenes: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    title: { type: Type.STRING },
+                    caption: { type: Type.STRING },
+                    durationSec: { type: Type.NUMBER },
+                    cameraMotion: { type: Type.STRING },
+                    particleEffect: { type: Type.STRING },
+                    accentHex: { type: Type.STRING },
+                    svgMarkup: { type: Type.STRING },
+                  },
+                  required: [
+                    "title",
+                    "caption",
+                    "durationSec",
+                    "cameraMotion",
+                    "particleEffect",
+                    "accentHex",
+                    "svgMarkup",
+                  ],
+                },
+              },
+            },
+            required: ["title", "musicMood", "scenes"],
+          },
+        },
+      });
+
+      const parsed = safeParseModelJson<{
+        title?: string;
+        musicMood?: string;
+        scenes?: Array<{
+          title?: string;
+          caption?: string;
+          durationSec?: number;
+          cameraMotion?: string;
+          particleEffect?: string;
+          accentHex?: string;
+          svgMarkup?: string;
+        }>;
+      }>(response.text);
+
+      const validMotions = new Set(["zoom-in", "zoom-out", "pan-left", "pan-right"]);
+      const validParticles = new Set([
+        "sparkles",
+        "rain",
+        "embers",
+        "snow",
+        "petals",
+        "stars",
+      ]);
+      const validMoods = new Set(["dreamy", "cinematic", "upbeat", "lofi"]);
+
+      const rawScenes = Array.isArray(parsed.scenes) ? parsed.scenes.slice(0, 5) : [];
+      if (rawScenes.length === 0) {
+        throw new Error("AI वीडियो सीन तैयार नहीं हो सके। कृपया दोबारा प्रयास करें।");
+      }
+
+      const scenes = rawScenes.map((s, idx) => ({
+        title: (s.title || `सीन ${idx + 1}`).trim(),
+        caption: (s.caption || prompt).trim(),
+        durationSec:
+          typeof s.durationSec === "number" && s.durationSec >= 1.5 && s.durationSec <= 4
+            ? s.durationSec
+            : 2.3,
+        cameraMotion: validMotions.has(s.cameraMotion || "")
+          ? (s.cameraMotion as "zoom-in" | "zoom-out" | "pan-left" | "pan-right")
+          : idx % 2 === 0
+          ? "zoom-in"
+          : "pan-right",
+        particleEffect: validParticles.has(s.particleEffect || "")
+          ? (s.particleEffect as "sparkles" | "rain" | "embers" | "snow" | "petals" | "stars")
+          : "sparkles",
+        accentHex:
+          typeof s.accentHex === "string" && /^#[0-9a-fA-F]{6}$/.test(s.accentHex)
+            ? s.accentHex
+            : "#FF5A36",
+        svgMarkup: sanitizeSvgMarkup(s.svgMarkup ?? "", width, height),
+      }));
+
+      res.json({
+        title: (parsed.title || "माया AI वीडियो").trim(),
+        musicMood: validMoods.has(parsed.musicMood || "") ? parsed.musicMood : "cinematic",
+        aspectRatio,
+        scenes,
+        prompt,
+      });
+    } catch (err) {
+      console.error("[/api/free-studio/video error]", err);
+      res.status(resolveHttpStatusForError(err)).json({ error: formatLiveError(err) });
+    }
   });
 
   app.post("/api/chat", async (req, res) => {
@@ -414,7 +1278,7 @@ async function startServer() {
           ((item as { text: string }).text.trim().length > 0)
       )
       .map((item) => ({
-        role: item.role === "mahi" ? ("model" as const) : ("user" as const),
+        role: item.role === "maya" ? ("model" as const) : ("user" as const),
         parts: [{ text: item.text.trim() }],
       }));
 
@@ -436,8 +1300,7 @@ async function startServer() {
     });
 
     try {
-      const response = await textAi.models.generateContent({
-        model: "gemini-4-hydrogen",
+      const response = await generateContentWithResilience({
         contents,
         config: {
           systemInstruction: buildTextSystemInstruction(
@@ -446,9 +1309,7 @@ async function startServer() {
             allowApps,
             contactsSummary
           ),
-          ...(allowApps
-            ? { tools: [{ functionDeclarations: PHONE_ACTION_TOOLS }] }
-            : {}),
+          tools: [{ functionDeclarations: getSessionTools(allowApps) }],
         },
       });
 
@@ -496,6 +1357,40 @@ async function startServer() {
             });
             summaries.push(`${recipient} के लिए मैसेज टाइप कर दिया गया है: "${messageText}"`);
           }
+        } else if (call.name === "create_ai_media" && typeof args.prompt === "string") {
+          const mediaType = args.mediaType === "video" ? "video" : "image";
+          const prompt = args.prompt.trim();
+          const aspectRatio =
+            args.aspectRatio === "16:9" || args.aspectRatio === "9:16"
+              ? args.aspectRatio
+              : mediaType === "video"
+              ? "16:9"
+              : "1:1";
+          if (prompt) {
+            actions.push({ type: "createAiMedia", mediaType, prompt, aspectRatio });
+            summaries.push(
+              mediaType === "video"
+                ? `माया आपके लिए "${prompt}" पर फ़्री AI वीडियो बना रही है।`
+                : `माया आपके लिए "${prompt}" की फ़्री AI इमेज बना रही है।`
+            );
+          }
+        } else if (call.name === "set_device_standby") {
+          const mode = args.mode === "wake" ? "wake" : "standby";
+          const reason =
+            typeof args.reason === "string" ? args.reason.trim() : undefined;
+          actions.push({ type: "deviceStandby", mode, reason });
+          summaries.push(
+            mode === "standby"
+              ? "ठीक है, मैं स्टैंडबाय/स्लीप मोड में जा रही हूँ। फिर ऑन करने के लिए 'माया' बोलें।"
+              : "माया फिर से सक्रिय हो गई है।"
+          );
+        } else if (call.name === "open_proxy_studio") {
+          const targetUrl =
+            typeof args.targetUrl === "string" ? args.targetUrl.trim() : undefined;
+          const mode =
+            args.mode === "freefire" || args.mode === "browser" ? args.mode : "create";
+          actions.push({ type: "openProxyStudio", targetUrl, mode });
+          summaries.push("फ़्री प्रॉक्सी और फ़्री फ़ायर सर्वर स्टूडियो खोला जा रहा है।");
         }
       }
 
@@ -503,7 +1398,7 @@ async function startServer() {
       res.json({ reply: replyText, actions });
     } catch (err) {
       console.error("[/api/chat error]", err);
-      res.status(500).json({ error: formatLiveError(err) });
+      res.status(resolveHttpStatusForError(err)).json({ error: formatLiveError(err) });
     }
   });
 
@@ -619,8 +1514,9 @@ async function startServer() {
 
     sendToClient({ type: "status", status: "connecting" });
 
-    try {
-      session = await liveAi.live.connect({
+    let suppressTransientHandshake = false;
+    const connectLiveSessionOnce = async () =>
+      liveAi.live.connect({
         model: LIVE_MODEL,
         config: {
           responseModalities: [Modality.AUDIO],
@@ -632,9 +1528,7 @@ async function startServer() {
             },
           },
           systemInstruction,
-          ...(allowApps
-            ? { tools: [{ functionDeclarations: PHONE_ACTION_TOOLS }] }
-            : {}),
+          tools: [{ functionDeclarations: getSessionTools(allowApps) }],
         },
         callbacks: {
           onopen: () => {
@@ -650,6 +1544,79 @@ async function startServer() {
             if (calls && calls.length > 0 && session) {
               const functionResponses = calls.map((call) => {
                 const args = (call.args ?? {}) as Record<string, unknown>;
+                if (call.name === "create_ai_media" && typeof args.prompt === "string") {
+                  const mediaType = args.mediaType === "video" ? "video" : "image";
+                  const prompt = args.prompt.trim();
+                  const aspectRatio =
+                    args.aspectRatio === "16:9" || args.aspectRatio === "9:16"
+                      ? args.aspectRatio
+                      : mediaType === "video"
+                      ? "16:9"
+                      : "1:1";
+                  if (prompt) {
+                    sendToClient({
+                      type: "createAiMedia",
+                      mediaType,
+                      prompt,
+                      aspectRatio,
+                    });
+                    return {
+                      id: call.id,
+                      name: call.name,
+                      response: {
+                        ok: true,
+                        mediaType,
+                        prompt,
+                        aspectRatio,
+                        message: `Started generating a free AI ${mediaType} for "${prompt}" in Maya Creative Studio.`,
+                      },
+                    };
+                  }
+                } else if (call.name === "set_device_standby") {
+                  const mode = args.mode === "wake" ? "wake" : "standby";
+                  const reason =
+                    typeof args.reason === "string" ? args.reason.trim() : undefined;
+                  sendToClient({
+                    type: "deviceStandby",
+                    mode,
+                    reason,
+                  });
+                  return {
+                    id: call.id,
+                    name: call.name,
+                    response: {
+                      ok: true,
+                      mode,
+                      reason: reason ?? null,
+                      message:
+                        mode === "standby"
+                          ? "Maya will enter black standby/sleep mode right after your short goodbye and keep the 'Maya' wake-word armed in the background."
+                          : "Maya is waking back up.",
+                    },
+                  };
+                } else if (call.name === "open_proxy_studio") {
+                  const targetUrl =
+                    typeof args.targetUrl === "string" ? args.targetUrl.trim() : undefined;
+                  const mode =
+                    args.mode === "freefire" || args.mode === "browser" ? args.mode : "create";
+                  sendToClient({
+                    type: "openProxyStudio",
+                    targetUrl,
+                    mode,
+                  });
+                  return {
+                    id: call.id,
+                    name: call.name,
+                    response: {
+                      ok: true,
+                      mode,
+                      targetUrl: targetUrl ?? null,
+                      message:
+                        "Opened Maya's Free Open Proxy & Free Fire Server Studio on screen.",
+                    },
+                  };
+                }
+
                 if (!allowApps) {
                   return {
                     id: call.id,
@@ -793,6 +1760,7 @@ async function startServer() {
           },
           onerror: (errorEvent) => {
             console.error("[Live API onerror]", errorEvent);
+            if (suppressTransientHandshake) return;
             const msg =
               errorEvent && "message" in errorEvent && typeof errorEvent.message === "string"
                 ? errorEvent.message
@@ -804,6 +1772,7 @@ async function startServer() {
               console.warn("[Live API onclose]", closeEvent.code, closeEvent.reason);
             }
             sessionReady = false;
+            if (suppressTransientHandshake) return;
             if (!clientClosed && clientWs.readyState === WebSocket.OPEN) {
               sendToClient({
                 type: "closed",
@@ -814,6 +1783,35 @@ async function startServer() {
           },
         },
       });
+
+    try {
+      const retryDelaysMs = [700, 1400, 0];
+      let lastConnectError: unknown;
+      for (let i = 0; i < retryDelaysMs.length; i++) {
+        if (clientClosed) return;
+        const hasMoreRetries = i < retryDelaysMs.length - 1;
+        suppressTransientHandshake = hasMoreRetries;
+        try {
+          session = await connectLiveSessionOnce();
+          suppressTransientHandshake = false;
+          break;
+        } catch (err) {
+          suppressTransientHandshake = false;
+          lastConnectError = err;
+          if (!hasMoreRetries || !isTransientModelError(err)) {
+            throw err;
+          }
+          const delayMs = retryDelaysMs[i] + Math.floor(Math.random() * 250);
+          console.warn(
+            `[Live API connect retry] attempt=${i + 1} retrying in ${delayMs}ms`
+          );
+          await sleep(delayMs);
+        }
+      }
+
+      if (!session) {
+        throw lastConnectError ?? new Error("Gemini Live connection failed");
+      }
 
       if (clientClosed && session) {
         if (readyFallbackTimer) {
@@ -993,9 +1991,7 @@ async function startServer() {
                 contactsSummary
               ),
               tools: {
-                tools: allowApps
-                  ? [{ functionDeclarations: PHONE_ACTION_TOOLS }]
-                  : [],
+                tools: [{ functionDeclarations: getSessionTools(allowApps) }],
               },
             });
             sendToClient({
@@ -1037,7 +2033,7 @@ async function startServer() {
 
   const PORT = Number(process.env.PORT || 3000);
   server.listen(PORT, "0.0.0.0", () => {
-    console.log(`Mahi Live Voice server listening on http://0.0.0.0:${PORT}`);
+    console.log(`Maya Live Voice server listening on http://0.0.0.0:${PORT}`);
   });
 }
 

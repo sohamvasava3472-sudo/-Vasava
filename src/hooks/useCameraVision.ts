@@ -174,7 +174,7 @@ export function useCameraVision({
         if (err instanceof Error && err.name === "NotAllowedError") {
           setCameraPermission("denied");
           setCameraError(
-            "कैमरा अनुमति बंद है। ब्राउज़र या ऐप सेटिंग में कैमरा (Camera) की अनुमति दें ताकि माही आपको और आपके आसपास देख सके।"
+            "कैमरा अनुमति बंद है। ब्राउज़र या ऐप सेटिंग में कैमरा (Camera) की अनुमति दें ताकि माया आपको और आपके आसपास देख सके।"
           );
         } else if (err instanceof Error && err.name === "NotFoundError") {
           setCameraError("डिवाइस पर कोई चालू कैमरा नहीं मिला।");
@@ -241,7 +241,7 @@ export function useCameraVision({
   }, []);
 
   // Lightweight 48x36 visual presence & motion centroid tracking while camera is active
-  // so Mahi's 3D eyes naturally look toward the user and feel movement/closeness.
+  // so Maya's 3D eyes naturally look toward the user and feel movement/closeness.
   useEffect(() => {
     if (!isCameraOn) {
       prevLumaRef.current = null;

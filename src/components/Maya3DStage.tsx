@@ -13,7 +13,7 @@ import {
   ZoomIn,
 } from "lucide-react";
 import type { CameraPresenceState } from "../hooks/useCameraVision";
-import type { MahiVibe, SessionPhase } from "../hooks/useMahiLiveSession";
+import type { MayaVibe, SessionPhase } from "../hooks/useMayaLiveSession";
 import { createGirlModel, type GirlVisualLook } from "../three/createGirlModel";
 import {
   createJarvisHologram,
@@ -21,9 +21,9 @@ import {
   type Stage3DMode,
 } from "../three/createJarvisHologram";
 
-interface Mahi3DStageProps {
+interface Maya3DStageProps {
   phase: SessionPhase;
-  vibe: MahiVibe;
+  vibe: MayaVibe;
   modelLook: GirlVisualLook;
   stage3dMode: Stage3DMode;
   animationPreset: JarvisAnimationPreset;
@@ -52,7 +52,7 @@ interface EmotionalWeights {
 
 function computeEmotionWeights(
   text: string,
-  vibe: MahiVibe,
+  vibe: MayaVibe,
   isUserPresent: boolean
 ): EmotionalWeights {
   const lower = text.toLowerCase();
@@ -106,6 +106,8 @@ const STUDIO_SKIRT_COLOR = new THREE.Color(0x1b1d28);
 const GF_SKIRT_COLOR = new THREE.Color(0xb83b4e);
 const STUDIO_STOCKING_COLOR = new THREE.Color(0x171822);
 const GF_STOCKING_COLOR = new THREE.Color(0x28212e);
+const DEFAULT_LIP_COLOR = new THREE.Color(0xd66d6a);
+const ROSES_LIP_COLOR = new THREE.Color(0xe65652);
 const RING_LISTEN_COLOR = new THREE.Color(0xf4f3f0);
 const RING_IDLE_COLOR = new THREE.Color(0x524d4a);
 
@@ -114,7 +116,7 @@ const FULL_BODY_TARGET = new THREE.Vector3(0, 0.96, 0);
 const PORTRAIT_CAM_POS = new THREE.Vector3(0, 1.56, 1.15);
 const PORTRAIT_TARGET = new THREE.Vector3(0, 1.48, 0.02);
 
-export function Mahi3DStage({
+export function Maya3DStage({
   phase,
   vibe,
   modelLook,
@@ -134,7 +136,7 @@ export function Mahi3DStage({
   onChangeAnimationPreset,
   onRequestCamera,
   onOpenSettings,
-}: Mahi3DStageProps) {
+}: Maya3DStageProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const cameraPresetFnRef = useRef<((preset: "full" | "portrait") => void) | null>(null);
   const [webglUnavailable, setWebglUnavailable] = useState(false);
@@ -463,6 +465,7 @@ export function Mahi3DStage({
 
       if (showGirl && lastLook !== state.modelLook) {
         const isReal = state.modelLook === "real";
+        const isRoses = state.modelLook === "roses";
         const isGf = state.modelLook === "girlfriend";
         const isStudio = state.modelLook === "studio";
 
@@ -479,7 +482,22 @@ export function Mahi3DStage({
         girl.leftJhumka.visible = isReal;
         girl.rightJhumka.visible = isReal;
 
-        girl.casualLowerSkirt.visible = !isReal;
+        girl.bareFootGroups.forEach((g) => {
+          g.visible = !isRoses;
+        });
+        girl.rosesBootGroups.forEach((g) => {
+          g.visible = isRoses;
+        });
+        girl.rosesForearmSleeves.forEach((g) => {
+          g.visible = isRoses;
+        });
+        girl.rosesPantsGroup.visible = isRoses;
+        girl.rosesCoatGroup.visible = isRoses;
+        girl.rosesHairBack.visible = isRoses;
+        girl.rosesAccessories.visible = isRoses;
+        girl.rosesBouquetGroup.visible = isRoses;
+
+        girl.casualLowerSkirt.visible = !isReal && !isRoses;
         girl.studioAccessories.visible = isStudio;
         girl.studioHairBack.visible = isStudio;
         girl.studioCollar.visible = isStudio;
@@ -496,6 +514,16 @@ export function Mahi3DStage({
           girl.sleeveMat.color.copy(WHITE_COLOR);
           girl.stockingMat.map = girl.skinMat.map;
           girl.stockingMat.color.copy(WHITE_COLOR);
+          girl.lipMat.color.copy(DEFAULT_LIP_COLOR);
+        } else if (isRoses) {
+          girl.midriffMesh.material = girl.torsoMat;
+          girl.torsoMat.map = girl.rosesTurtleneckTexture;
+          girl.torsoMat.color.copy(WHITE_COLOR);
+          girl.sleeveMat.map = girl.rosesCoatTexture;
+          girl.sleeveMat.color.copy(WHITE_COLOR);
+          girl.stockingMat.map = girl.rosesPantsTexture;
+          girl.stockingMat.color.copy(WHITE_COLOR);
+          girl.lipMat.color.copy(ROSES_LIP_COLOR);
         } else {
           const targetColor = isGf ? SWEATER_COLOR : STUDIO_COLOR;
           girl.midriffMesh.material = girl.torsoMat;
@@ -506,10 +534,12 @@ export function Mahi3DStage({
           girl.skirtMat.color.copy(isGf ? GF_SKIRT_COLOR : STUDIO_SKIRT_COLOR);
           girl.stockingMat.map = null;
           girl.stockingMat.color.copy(isGf ? GF_STOCKING_COLOR : STUDIO_STOCKING_COLOR);
+          girl.lipMat.color.copy(DEFAULT_LIP_COLOR);
         }
         girl.torsoMat.needsUpdate = true;
         girl.sleeveMat.needsUpdate = true;
         girl.stockingMat.needsUpdate = true;
+        girl.lipMat.needsUpdate = true;
         lastLook = state.modelLook;
       }
 
@@ -588,6 +618,7 @@ export function Mahi3DStage({
           smoothGazeX * 0.08;
 
         // Expressive Real Human Arm, Wrist & Articulated 3-Joint Finger Gestures
+        const isRosesLook = state.modelLook === "roses";
         const speakArmWave =
           state.phase === "speaking" ? Math.sin(elapsed * 4.4) * smoothOutput : 0;
         const greetArmLift = isUserPresent ? 0.14 + smoothPresenceIntensity * 0.20 : 0;
@@ -596,30 +627,82 @@ export function Mahi3DStage({
             ? (smoothAffection - 0.52) * 1.25
             : smoothAffection * 0.35;
 
-        girl.leftArm.rotation.z = THREE.MathUtils.damp(
-          girl.leftArm.rotation.z,
-          -0.10 - Math.sin(elapsed * 1.4) * 0.02 - Math.abs(speakArmWave) * 0.08,
-          6,
-          delta
-        );
-        girl.leftArm.rotation.x = THREE.MathUtils.damp(
-          girl.leftArm.rotation.x,
-          -0.06 + speakArmWave * 0.14 - heartPose * 0.08,
-          7,
-          delta
-        );
-        girl.leftForearm.rotation.x = THREE.MathUtils.damp(
-          girl.leftForearm.rotation.x,
-          -0.22 - Math.max(0, speakArmWave) * 0.34 - greetArmLift * 0.32 - heartPose * 0.18,
-          7,
-          delta
-        );
-        girl.leftHand.rotation.x = THREE.MathUtils.damp(
-          girl.leftHand.rotation.x,
-          -0.08 + speakArmWave * 0.22,
-          8,
-          delta
-        );
+        if (isRosesLook) {
+          // Left hand gently cradles the red rose bouquet against chest/shoulder
+          girl.leftArm.rotation.z = THREE.MathUtils.damp(
+            girl.leftArm.rotation.z,
+            -0.06 - Math.sin(elapsed * 1.3) * 0.015,
+            6,
+            delta
+          );
+          girl.leftArm.rotation.x = THREE.MathUtils.damp(
+            girl.leftArm.rotation.x,
+            -0.25 + speakArmWave * 0.04,
+            6,
+            delta
+          );
+          girl.leftForearm.rotation.x = THREE.MathUtils.damp(
+            girl.leftForearm.rotation.x,
+            -1.56 - speakArmWave * 0.06 - Math.sin(elapsed * 1.5) * 0.025,
+            6,
+            delta
+          );
+          girl.leftForearm.rotation.z = THREE.MathUtils.damp(
+            girl.leftForearm.rotation.z,
+            0.36 + smoothAffection * 0.04,
+            6,
+            delta
+          );
+          girl.leftHand.rotation.x = THREE.MathUtils.damp(
+            girl.leftHand.rotation.x,
+            -0.10,
+            7,
+            delta
+          );
+          girl.leftHand.rotation.z = THREE.MathUtils.damp(
+            girl.leftHand.rotation.z,
+            -0.12,
+            7,
+            delta
+          );
+        } else {
+          girl.leftArm.rotation.z = THREE.MathUtils.damp(
+            girl.leftArm.rotation.z,
+            -0.10 - Math.sin(elapsed * 1.4) * 0.02 - Math.abs(speakArmWave) * 0.08,
+            6,
+            delta
+          );
+          girl.leftArm.rotation.x = THREE.MathUtils.damp(
+            girl.leftArm.rotation.x,
+            -0.06 + speakArmWave * 0.14 - heartPose * 0.08,
+            7,
+            delta
+          );
+          girl.leftForearm.rotation.x = THREE.MathUtils.damp(
+            girl.leftForearm.rotation.x,
+            -0.22 - Math.max(0, speakArmWave) * 0.34 - greetArmLift * 0.32 - heartPose * 0.18,
+            7,
+            delta
+          );
+          girl.leftForearm.rotation.z = THREE.MathUtils.damp(
+            girl.leftForearm.rotation.z,
+            0,
+            6,
+            delta
+          );
+          girl.leftHand.rotation.x = THREE.MathUtils.damp(
+            girl.leftHand.rotation.x,
+            -0.08 + speakArmWave * 0.22,
+            8,
+            delta
+          );
+          girl.leftHand.rotation.z = THREE.MathUtils.damp(
+            girl.leftHand.rotation.z,
+            0,
+            8,
+            delta
+          );
+        }
 
         girl.rightArm.rotation.z = THREE.MathUtils.damp(
           girl.rightArm.rotation.z,
@@ -657,15 +740,16 @@ export function Mahi3DStage({
         );
 
         // Articulated Finger Curl & Expressive Hand Opening/Softening
-        const leftCurlFactor =
-          1.05 - smoothOutput * 0.38 - Math.sin(elapsed * 1.9) * 0.10;
+        const leftCurlFactor = isRosesLook
+          ? 1.72 - Math.sin(elapsed * 1.5) * 0.04
+          : 1.05 - smoothOutput * 0.38 - Math.sin(elapsed * 1.9) * 0.10;
         const rightCurlFactor =
           1.0 - smoothOutput * 0.45 - greetArmLift * 0.35 - heartPose * 0.25;
 
         for (let i = 0; i < girl.leftFingerClusters.length; i++) {
           const joint = girl.leftFingerClusters[i];
           const baseCurl = (joint.userData.baseCurl as number) || -0.15;
-          const wave = Math.sin(elapsed * 2.2 + i * 0.32) * 0.04;
+          const wave = isRosesLook ? 0 : Math.sin(elapsed * 2.2 + i * 0.32) * 0.04;
           joint.rotation.x = baseCurl * leftCurlFactor - wave;
         }
         for (let i = 0; i < girl.rightFingerClusters.length; i++) {
@@ -677,8 +761,9 @@ export function Mahi3DStage({
 
         const leftThumbBaseZ = (girl.leftThumb.userData.baseCurlZ as number) || -0.46;
         const rightThumbBaseZ = (girl.rightThumb.userData.baseCurlZ as number) || 0.46;
-        girl.leftThumb.rotation.z =
-          leftThumbBaseZ - smoothOutput * 0.08 - Math.sin(elapsed * 1.8) * 0.03;
+        girl.leftThumb.rotation.z = isRosesLook
+          ? leftThumbBaseZ + 0.16
+          : leftThumbBaseZ - smoothOutput * 0.08 - Math.sin(elapsed * 1.8) * 0.03;
         girl.rightThumb.rotation.z =
           rightThumbBaseZ + smoothOutput * 0.10 + heartPose * 0.06;
 
@@ -936,7 +1021,7 @@ export function Mahi3DStage({
       <div
         ref={mountRef}
         className="h-full w-full cursor-grab active:cursor-grabbing"
-        aria-label="माही और जार्विस 3D होलोग्राम स्टेज"
+        aria-label="माया और जार्विस 3D होलोग्राम स्टेज"
       />
 
       {/* Collapsible Bottom Control Dock (no backdrop-filter over WebGL canvas) */}
@@ -966,8 +1051,8 @@ export function Mahi3DStage({
               <div className="flex items-center gap-1 pr-1.5 border-r border-white/10">
                 {(
                   [
-                    { id: "hybrid", label: "रियल साड़ी+" },
-                    { id: "girl", label: "रियल बॉडी" },
+                    { id: "hybrid", label: modelLook === "roses" ? "गुलाब 3D+" : "रियल साड़ी+" },
+                    { id: "girl", label: modelLook === "roses" ? "गुलाब मॉडल" : "रियल बॉडी" },
                     { id: "jarvis", label: "जार्विस" },
                   ] as const
                 ).map((item) => {
@@ -1062,7 +1147,7 @@ export function Mahi3DStage({
       {isCameraOn && presence?.detected ? (
         <div className="pointer-events-none absolute left-3 bottom-14 z-10 inline-flex items-center gap-1.5 rounded-md bg-[#141419]/92 border border-white/15 px-2.5 py-1 text-[10px] font-medium text-[#86EFAC]">
           <Eye className="h-3 w-3" />
-          <span>माही आपको देख और महसूस कर रही है</span>
+          <span>माया आपको देख और महसूस कर रही है</span>
         </div>
       ) : !isCameraOn && onRequestCamera ? (
         <button

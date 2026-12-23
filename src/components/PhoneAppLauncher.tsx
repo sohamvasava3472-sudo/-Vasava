@@ -34,10 +34,10 @@ const COMMON_VOICE_COMMANDS: VoiceCommandCategory[] = [
   {
     id: "wake",
     title: "वेक-वर्ड और नियंत्रण",
-    subtitle: "बाहर से सीधे माही को जगाएं",
+    subtitle: "बाहर से सीधे माया को जगाएं",
     commands: [
-      "माही, बात करो",
-      "माही यूट्यूब खोलो",
+      "माया, बात करो",
+      "माया यूट्यूब खोलो",
       "रोकें / शांत हो जाओ",
     ],
   },
@@ -202,7 +202,7 @@ export function PhoneAppLauncher({
             फ़ोन ऐप्स, कॉन्टैक्ट्स और ऑटो मैसेजिंग
           </h2>
           <p className="text-sm text-[#A3A19B]">
-            माही से बोलें या लिखें — “YouTube खोलो”, “मम्मी को कॉल लगाओ”, या “राहुल को व्हाट्सऐप पर मैसेज टाइप करो कि मैं आ रहा हूँ”।
+            माया से बोलें या लिखें — “YouTube खोलो”, “मम्मी को कॉल लगाओ”, या “राहुल को व्हाट्सऐप पर मैसेज टाइप करो कि मैं आ रहा हूँ”।
           </p>
         </div>
 
@@ -241,10 +241,10 @@ export function PhoneAppLauncher({
             <Mic className="h-4 w-4" style={{ color: accentColor }} />
             <div>
               <h3 className="text-sm font-semibold text-[#F4F3F0]">
-                माही के मुख्य वॉइस कमांड (Common Voice Commands)
+                माया के मुख्य वॉइस कमांड (Common Voice Commands)
               </h3>
               <p className="text-xs text-[#A3A19B]">
-                नीचे दिए किसी भी वाक्य को बोलें या कॉपी करके चैट में भेजें — माही तुरंत काम शुरू कर देगी।
+                नीचे दिए किसी भी वाक्य को बोलें या कॉपी करके चैट में भेजें — माया तुरंत काम शुरू कर देगी।
               </p>
             </div>
           </div>
@@ -464,7 +464,7 @@ export function PhoneAppLauncher({
               htmlFor="custom-app-name"
               className="block text-xs font-medium text-[#A3A19B]"
             >
-              ऐप का नाम (जो आप माही से बोलेंगे)
+              ऐप का नाम (जो आप माया से बोलेंगे)
             </label>
             <input
               id="custom-app-name"
@@ -572,7 +572,7 @@ export function PhoneAppLauncher({
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="कमांड मदद — माही वॉइस कमांड गाइड"
+          aria-label="कमांड मदद — माया वॉइस कमांड गाइड"
           onClick={(e) => {
             if (e.target === e.currentTarget) {
               setIsCommandHelpOpen(false);
@@ -592,7 +592,7 @@ export function PhoneAppLauncher({
                     कमांड मदद (Command Help)
                   </h3>
                   <p className="text-xs text-[#A3A19B] mt-0.5">
-                    माही से कॉल लगवाने, मैसेज टाइप कराने और ऐप्स खुलवाने के आसान तरीके।
+                    माया से कॉल लगवाने, मैसेज टाइप कराने और ऐप्स खुलवाने के आसान तरीके।
                   </p>
                 </div>
               </div>
@@ -642,7 +642,7 @@ export function PhoneAppLauncher({
                   <span className="text-[#F4F3F0] font-medium">
                     “9876543210 पर फ़ोन मिलाओ”
                   </span>
-                  । माही तुरंत आपके फ़ोन का डायलर (<code className="font-mono">tel:</code>) खोल देगी।
+                  । माया तुरंत आपके फ़ोन का डायलर (<code className="font-mono">tel:</code>) खोल देगी।
                 </p>
               </div>
 
@@ -660,7 +660,7 @@ export function PhoneAppLauncher({
                   <span className="text-[#F4F3F0] font-medium">
                     “राहुल को WhatsApp पर मैसेज टाइप करो कि मैं 10 मिनट में पहुँच रहा हूँ”
                   </span>
-                  । माही पूरा मैसेज तैयार कर क्लिपबोर्ड पर कॉपी करेगी और सीधे ऐप में भरकर खोलेगी।
+                  । माया पूरा मैसेज तैयार कर क्लिपबोर्ड पर कॉपी करेगी और सीधे ऐप में भरकर खोलेगी।
                 </p>
               </div>
 
@@ -678,9 +678,9 @@ export function PhoneAppLauncher({
                 <p className="text-xs text-[#B8B5AE] leading-relaxed">
                   • ऐप के बाहर से शुरू करने के लिए{" "}
                   <span className="text-[#F4F3F0] font-medium">
-                    “माही, राहुल को कॉल लगाओ”
+                    “माया, राहुल को कॉल लगाओ”
                   </span>{" "}
-                  बोलें — “माही” सुनते ही असिस्टेंट ऑन होकर कमांड चला देगी।
+                  बोलें — “माया” सुनते ही असिस्टेंट ऑन होकर कमांड चला देगी।
                 </p>
               </div>
             </div>

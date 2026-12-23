@@ -47,7 +47,7 @@ export function PWAInstallButton() {
                   id="pwa-guide-title"
                   className="font-display text-lg font-bold text-[#F4F3F0]"
                 >
-                  होम स्क्रीन वॉइस पर माही जोड़ें
+                  होम स्क्रीन वॉइस पर माया जोड़ें
                 </h3>
               </div>
               <button
@@ -70,13 +70,13 @@ export function PWAInstallButton() {
                   <strong className="text-[#F4F3F0]">Add to Home Screen</strong> चुनें।
                 </li>
                 <li>
-                  होम स्क्रीन आइकन से माही खोलते ही वॉइस अपने आप ऑन हो जाएगी।
+                  होम स्क्रीन आइकन से माया खोलते ही वॉइस अपने आप ऑन हो जाएगी।
                 </li>
               </ol>
             ) : (
               <ol className="space-y-2 text-sm text-[#B8B5AE] list-decimal list-inside leading-relaxed">
                 <li>
-                  माही को फ़ोन के Chrome ब्राउज़र में खोलें।
+                  माया को फ़ोन के Chrome ब्राउज़र में खोलें।
                 </li>
                 <li>
                   मेन्यू (<strong className="text-[#F4F3F0]">⋮</strong>) दबाकर{" "}
@@ -86,7 +86,7 @@ export function PWAInstallButton() {
                 <li>
                   होम स्क्रीन आइकन पर टैप करते ही सीधे बात शुरू होगी, और आइकन दबाए रखने पर{" "}
                   <strong className="text-[#F4F3F0]">सीधे बोलें</strong> व{" "}
-                  <strong className="text-[#F4F3F0]">माही सुनें</strong> शॉर्टकट भी मिलेंगे।
+                  <strong className="text-[#F4F3F0]">माया सुनें</strong> शॉर्टकट भी मिलेंगे।
                 </li>
               </ol>
             )}

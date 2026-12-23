@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { SessionPhase } from "./useMahiLiveSession";
+import type { SessionPhase } from "./useMayaLiveSession";
 
 interface DocumentPiP {
   requestWindow: (options?: {
@@ -47,14 +47,14 @@ export function useFloatingMiniWindow({
   const renderPipContent = useCallback(
     (win: Window) => {
       const doc = win.document;
-      const root = doc.getElementById("mahi-pip-root");
+      const root = doc.getElementById("maya-pip-root");
       if (!root) return;
 
       const isLive =
         phase === "connecting" || phase === "listening" || phase === "speaking";
       const statusText =
         phase === "speaking"
-          ? "माही बोल रही है"
+          ? "माया बोल रही है"
           : phase === "listening"
           ? isMuted
             ? "माइक म्यूट है"
@@ -63,7 +63,7 @@ export function useFloatingMiniWindow({
           ? "कॉल जुड़ रही है..."
           : isVoiceTriggerArmed
           ? isWakeWordListening
-            ? "“माही” बोलने का इंतज़ार"
+            ? "“माया” बोलने का इंतज़ार"
             : "बाहर आवाज़ सुन रही है"
           : "तैयार है";
 
@@ -74,28 +74,28 @@ export function useFloatingMiniWindow({
           ? "#22C55E"
           : "#A3A19B";
 
-      const dotEl = doc.getElementById("mahi-pip-dot");
+      const dotEl = doc.getElementById("maya-pip-dot");
       if (dotEl) dotEl.style.backgroundColor = dotColor;
 
-      const statusEl = doc.getElementById("mahi-pip-status");
+      const statusEl = doc.getElementById("maya-pip-status");
       if (statusEl) statusEl.textContent = statusText;
 
-      const replyEl = doc.getElementById("mahi-pip-reply");
+      const replyEl = doc.getElementById("maya-pip-reply");
       if (replyEl) {
         replyEl.textContent =
           latestReplyText.trim() ||
           (isVoiceTriggerArmed
-            ? "ऐप से बाहर रहते हुए भी 'माही' बोलें — आवाज़ मिलते ही माही तुरंत ऑन हो जाएगी।"
-            : "ऐप के बाहर रहते हुए भी सीधे बोलें — माही सुन और जवाब दे रही है।");
+            ? "ऐप से बाहर रहते हुए भी 'माया' बोलें — आवाज़ मिलते ही माया तुरंत ऑन हो जाएगी।"
+            : "ऐप के बाहर रहते हुए भी सीधे बोलें — माया सुन और जवाब दे रही है।");
       }
 
-      const muteBtn = doc.getElementById("mahi-pip-mute") as HTMLButtonElement | null;
+      const muteBtn = doc.getElementById("maya-pip-mute") as HTMLButtonElement | null;
       if (muteBtn) {
         muteBtn.style.display = isLive ? "inline-flex" : "none";
         muteBtn.textContent = isMuted ? "अनम्यूट" : "म्यूट";
       }
 
-      const actionBtn = doc.getElementById("mahi-pip-action") as HTMLButtonElement | null;
+      const actionBtn = doc.getElementById("maya-pip-action") as HTMLButtonElement | null;
       if (actionBtn) {
         actionBtn.textContent = isLive ? "कॉल बंद" : "बात शुरू करें";
         actionBtn.style.backgroundColor = isLive ? "#EF4444" : accentColor;
@@ -132,7 +132,7 @@ export function useFloatingMiniWindow({
       setIsOpen(true);
 
       const doc = pipWin.document;
-      doc.title = "माही — बाहर लाइव वॉइस";
+      doc.title = "माया — बाहर लाइव वॉइस";
       doc.body.style.margin = "0";
       doc.body.style.backgroundColor = "#0C0C0F";
       doc.body.style.color = "#F4F3F0";
@@ -140,7 +140,7 @@ export function useFloatingMiniWindow({
         "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
 
       const container = doc.createElement("div");
-      container.id = "mahi-pip-root";
+      container.id = "maya-pip-root";
       container.style.cssText =
         "display:flex;flex-direction:column;justify-content:space-between;height:100vh;box-sizing:border-box;padding:14px;gap:10px;";
 
@@ -151,18 +151,18 @@ export function useFloatingMiniWindow({
       leftStatus.style.cssText = "display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;";
 
       const dot = doc.createElement("span");
-      dot.id = "mahi-pip-dot";
+      dot.id = "maya-pip-dot";
       dot.style.cssText = "width:9px;height:9px;border-radius:999px;display:inline-block;";
 
       const status = doc.createElement("span");
-      status.id = "mahi-pip-status";
+      status.id = "maya-pip-status";
 
       leftStatus.appendChild(dot);
       leftStatus.appendChild(status);
       header.appendChild(leftStatus);
 
       const replyBox = doc.createElement("div");
-      replyBox.id = "mahi-pip-reply";
+      replyBox.id = "maya-pip-reply";
       replyBox.style.cssText =
         "flex:1;overflow-y:auto;font-size:13px;line-height:1.45;color:#D6D3CB;background:#141419;border:1px solid rgba(255,255,255,0.1);border-radius:10px;padding:10px;";
 
@@ -170,14 +170,14 @@ export function useFloatingMiniWindow({
       controls.style.cssText = "display:flex;align-items:center;gap:8px;";
 
       const muteBtn = doc.createElement("button");
-      muteBtn.id = "mahi-pip-mute";
+      muteBtn.id = "maya-pip-mute";
       muteBtn.type = "button";
       muteBtn.style.cssText =
         "padding:8px 12px;border-radius:8px;border:1px solid rgba(255,255,255,0.15);background:rgba(255,255,255,0.06);color:#F4F3F0;font-size:12px;font-weight:600;cursor:pointer;";
       muteBtn.onclick = () => handlersRef.current.onToggleMute();
 
       const actionBtn = doc.createElement("button");
-      actionBtn.id = "mahi-pip-action";
+      actionBtn.id = "maya-pip-action";
       actionBtn.type = "button";
       actionBtn.style.cssText =
         "flex:1;padding:8px 12px;border-radius:8px;border:none;font-size:12px;font-weight:700;cursor:pointer;";

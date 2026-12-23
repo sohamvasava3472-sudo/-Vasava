@@ -22,10 +22,10 @@ import type {
 } from "../hooks/useCameraVision";
 import type {
   AudioDeviceInfo,
-  MahiLanguage,
-  MahiVoice,
+  MayaLanguage,
+  MayaVoice,
   WakeWordMode,
-} from "../hooks/useMahiLiveSession";
+} from "../hooks/useMayaLiveSession";
 import type {
   JarvisAnimationPreset,
   Stage3DMode,
@@ -47,7 +47,7 @@ export const ACCENT_COLOR_PRESETS: AccentColorPreset[] = [
 ];
 
 export interface LanguageOption {
-  id: MahiLanguage;
+  id: MayaLanguage;
   label: string;
   nativeLabel: string;
 }
@@ -65,16 +65,16 @@ export const LANGUAGE_OPTIONS: LanguageOption[] = [
 ];
 
 export interface VoiceOption {
-  id: MahiVoice;
+  id: MayaVoice;
   label: string;
   tone: string;
 }
 
 export const ALL_VOICE_OPTIONS: VoiceOption[] = [
-  { id: "Aoede", label: "माही मधुर", tone: "महिला · कोमल" },
-  { id: "Kore", label: "माही चुलबुली", tone: "महिला · खिलखिलाती" },
-  { id: "Zephyr", label: "माही रेशमी", tone: "महिला · शांत" },
-  { id: "Leda", label: "माही क्यूट", tone: "महिला · प्यारी" },
+  { id: "Aoede", label: "माया मधुर", tone: "महिला · कोमल" },
+  { id: "Kore", label: "माया चुलबुली", tone: "महिला · खिलखिलाती" },
+  { id: "Zephyr", label: "माया रेशमी", tone: "महिला · शांत" },
+  { id: "Leda", label: "माया क्यूट", tone: "महिला · प्यारी" },
   { id: "Puck", label: "पक्क", tone: "पुरुष · जोशीला" },
   { id: "Charon", label: "चारोन", tone: "पुरुष · गंभीर" },
   { id: "Fenrir", label: "फेनरिर", tone: "पुरुष · गहरी" },
@@ -102,10 +102,10 @@ interface StudioSettingsPanelProps {
   animationSpeed: number;
   onChangeAnimationSpeed: (speed: number) => void;
   onPreview3DStage: () => void;
-  voice: MahiVoice;
-  onChangeVoice: (voice: MahiVoice) => void;
-  language: MahiLanguage;
-  onChangeLanguage: (lang: MahiLanguage) => void;
+  voice: MayaVoice;
+  onChangeVoice: (voice: MayaVoice) => void;
+  language: MayaLanguage;
+  onChangeLanguage: (lang: MayaLanguage) => void;
   micDevices: AudioDeviceInfo[];
   speakerDevices: AudioDeviceInfo[];
   selectedMicId: string;
@@ -370,7 +370,7 @@ export function StudioSettingsContent({
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-sm font-semibold text-[#F4F3F0]">
             <Globe className="h-4 w-4" style={{ color: accentColor }} />
-            <span>माही की आवाज़ और भाषा</span>
+            <span>माया की आवाज़ और भाषा</span>
           </div>
           <span className="text-[11px] text-[#A3A19B]">
             {isLive ? "चुनने पर तुरंत लागू" : "बोलने और लिखने पर लागू"}
@@ -462,7 +462,7 @@ export function StudioSettingsContent({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs font-semibold text-[#F4F3F0]">
               <Camera className="h-3.5 w-3.5" style={{ color: accentColor }} />
-              <span>लाइव कैमरा विज़न (माही आपको और आसपास देखेगी)</span>
+              <span>लाइव कैमरा विज़न (माया आपको और आसपास देखेगी)</span>
             </div>
             <span
               className={`text-[11px] font-medium ${
@@ -539,7 +539,7 @@ export function StudioSettingsContent({
                   : "bg-[#0C0C0F] border-white/10 text-[#A3A19B] hover:text-[#F4F3F0]"
               }`}
             >
-              <span>कॉल शुरू होते ही कैमरा अपने आप ऑन करें (माही देख सके)</span>
+              <span>कॉल शुरू होते ही कैमरा अपने आप ऑन करें (माया देख सके)</span>
               <span className="font-semibold shrink-0">
                 {autoCameraOnCall ? "चालू" : "बंद"}
               </span>
@@ -609,20 +609,20 @@ export function StudioSettingsContent({
           />
         </div>
 
-        {/* Wake Word Mode ("Mahi") */}
+        {/* Wake Word Mode ("Maya") */}
         <div className="space-y-1.5">
           <div className="flex items-center justify-between text-xs gap-2">
             <span className="text-[#A3A19B]">बाहर से ऑन करने का तरीका (Wake Trigger)</span>
             {isWakeWordListening && (
               <span className="text-[#86EFAC] font-medium whitespace-nowrap">
-                “माही” डिटेक्टर सक्रिय
+                “माया” डिटेक्टर सक्रिय
               </span>
             )}
           </div>
           <div className="grid grid-cols-2 gap-1.5 p-1 bg-[#141419] rounded-lg border border-white/8">
             {(
               [
-                { id: "wake-word", label: "“माही” बोलकर ऑन" },
+                { id: "wake-word", label: "“माया” बोलकर ऑन" },
                 { id: "any-speech", label: "कोई भी आवाज़ पर ऑन" },
               ] as const
             ).map((mode) => {
@@ -759,7 +759,7 @@ export function StudioSettingsContent({
         </div>
 
         <p className="text-[11px] text-[#A3A19B] leading-relaxed">
-          ऐप से बाहर रहने पर भी “माही” बोलकर सीधे ऑन करने के लिए “बैकग्राउंड व लॉक स्क्रीन” और “बाहर नोटिफिकेशन” चालू रखें — समर्थित ब्राउज़र में “फ़्लोटिंग मिनी विंडो” हर ऐप के ऊपर दिखती रहेगी।
+          ऐप से बाहर रहने पर भी “माया” बोलकर सीधे ऑन करने के लिए “बैकग्राउंड व लॉक स्क्रीन” और “बाहर नोटिफिकेशन” चालू रखें — समर्थित ब्राउज़र में “फ़्लोटिंग मिनी विंडो” हर ऐप के ऊपर दिखती रहेगी।
         </p>
       </div>
     </div>
@@ -782,7 +782,7 @@ export function StudioSettingsModal({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="माही और जार्विस स्टूडियो सेटिंग्स"
+      aria-label="माया और जार्विस स्टूडियो सेटिंग्स"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 sm:p-6 overflow-y-auto"
     >
       <div className="relative w-full max-w-5xl rounded-2xl border border-white/15 bg-[#141419] p-5 sm:p-7 shadow-2xl max-h-[90vh] overflow-y-auto space-y-5">

@@ -83,7 +83,7 @@ export function computeAnalyserLevel(
 
 export function createSilentWavBlobUrl(): string {
   const sampleRate = 8000;
-  const numSamples = sampleRate; // 1 second of silence
+  const numSamples = sampleRate; // 1 second of sub-audible keep-alive signal
   const dataSize = numSamples * 2;
   const buffer = new ArrayBuffer(44 + dataSize);
   const view = new DataView(buffer);
@@ -107,7 +107,63 @@ export function createSilentWavBlobUrl(): string {
   view.setUint16(34, 16, true); // Bits per sample
   writeAscii(36, "data");
   view.setUint32(40, dataSize, true);
-  // Data bytes are already zeroed
+  // Write tiny -84dB dither so mobile browsers do not auto-suspend as pure zero silence
+  for (let i = 0; i < numSamples; i++) {
+    view.setInt16(44 + i * 2, i % 2 === 0 ? 2 : -2, true);
+  }
+
+  const blob = new Blob([buffer], { type: "audio/wav" });
+  return URL.createObjectURL(blob);
+}
+
+export function pcm24ChunksToWavBlobUrl(base64Chunks: string[]): string | null {
+  if (base64Chunks.length === 0) return null;
+
+  const decodedChunks: Uint8Array[] = [];
+  let totalDataSize = 0;
+  for (const chunk of base64Chunks) {
+    if (!chunk) continue;
+    const binary = atob(chunk);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    decodedChunks.push(bytes);
+    totalDataSize += bytes.byteLength;
+  }
+
+  if (totalDataSize === 0) return null;
+
+  const sampleRate = 24000;
+  const buffer = new ArrayBuffer(44 + totalDataSize);
+  const view = new DataView(buffer);
+
+  const writeAscii = (offset: number, str: string) => {
+    for (let i = 0; i < str.length; i++) {
+      view.setUint8(offset + i, str.charCodeAt(i));
+    }
+  };
+
+  writeAscii(0, "RIFF");
+  view.setUint32(4, 36 + totalDataSize, true);
+  writeAscii(8, "WAVE");
+  writeAscii(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeAscii(36, "data");
+  view.setUint32(40, totalDataSize, true);
+
+  const outBytes = new Uint8Array(buffer, 44);
+  let offset = 0;
+  for (const bytes of decodedChunks) {
+    outBytes.set(bytes, offset);
+    offset += bytes.byteLength;
+  }
 
   const blob = new Blob([buffer], { type: "audio/wav" });
   return URL.createObjectURL(blob);

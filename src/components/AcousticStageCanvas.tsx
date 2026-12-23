@@ -1,5 +1,5 @@
 import { useEffect, useRef, type RefObject } from "react";
-import type { SessionPhase } from "../hooks/useMahiLiveSession";
+import type { SessionPhase } from "../hooks/useMayaLiveSession";
 
 interface AcousticStageCanvasProps {
   phase: SessionPhase;
@@ -77,7 +77,7 @@ export function AcousticStageCanvas({
         outputEnergy = Math.min(1, Math.sqrt(sum / outputTimeData.length) * 3.8);
       }
 
-      const isMahiSpeaking = phase === "speaking" || outputEnergy > 0.03;
+      const isMayaSpeaking = phase === "speaking" || outputEnergy > 0.03;
       const isUserLive =
         phase === "listening" || phase === "speaking" || isTestingMic;
 
@@ -94,10 +94,10 @@ export function AcousticStageCanvas({
         ctx.stroke();
       });
 
-      // Outer harmonic ring driven by Mahi output audio (or calm idle breath)
+      // Outer harmonic ring driven by Maya output audio (or calm idle breath)
       const spokes = 72;
-      const activeSamples = isMahiSpeaking ? outputTimeData : inputTimeData;
-      const energy = isMahiSpeaking
+      const activeSamples = isMayaSpeaking ? outputTimeData : inputTimeData;
+      const energy = isMayaSpeaking
         ? Math.max(0.14, outputEnergy)
         : isUserLive
         ? Math.max(0.05, inputEnergy)
@@ -120,7 +120,7 @@ export function AcousticStageCanvas({
         const radius =
           baseRadius +
           harmonic +
-          sampleNorm * (isMahiSpeaking ? 36 : 24) +
+          sampleNorm * (isMayaSpeaking ? 36 : 24) +
           (prefersReducedMotion ? 0 : Math.sin(tick) * 2);
 
         const x = cx + Math.cos(angle) * radius;
@@ -130,7 +130,7 @@ export function AcousticStageCanvas({
       }
       ctx.closePath();
 
-      if (isMahiSpeaking) {
+      if (isMayaSpeaking) {
         ctx.strokeStyle = "rgba(255, 90, 54, 0.95)";
         ctx.fillStyle = "rgba(255, 90, 54, 0.12)";
         ctx.lineWidth = 2.5;
@@ -159,24 +159,24 @@ export function AcousticStageCanvas({
       const innerRadius =
         baseRadius * 0.64 +
         (isMuted ? 0 : inputEnergy * 14) +
-        (isMahiSpeaking ? outputEnergy * 10 : 0);
+        (isMayaSpeaking ? outputEnergy * 10 : 0);
 
       ctx.beginPath();
       ctx.arc(cx, cy, innerRadius, 0, Math.PI * 2);
-      ctx.fillStyle = isMahiSpeaking
+      ctx.fillStyle = isMayaSpeaking
         ? "rgba(255, 90, 54, 0.24)"
         : isUserLive && !isMuted
         ? "rgba(244, 243, 240, 0.14)"
         : "rgba(255, 255, 255, 0.04)";
       ctx.fill();
-      ctx.strokeStyle = isMahiSpeaking
+      ctx.strokeStyle = isMayaSpeaking
         ? "rgba(255, 128, 96, 0.7)"
         : "rgba(255, 255, 255, 0.16)";
       ctx.lineWidth = 1.25;
       ctx.stroke();
 
       // Horizontal waveform trace across the studio stage baseline
-      if (isUserLive || isMahiSpeaking) {
+      if (isUserLive || isMayaSpeaking) {
         const waveWidth = Math.min(width * 0.72, 420);
         const startX = cx - waveWidth / 2;
         const waveY = height - 28;
@@ -192,7 +192,7 @@ export function AcousticStageCanvas({
           if (i === 0) ctx.moveTo(x, y);
           else ctx.lineTo(x, y);
         }
-        ctx.strokeStyle = isMahiSpeaking
+        ctx.strokeStyle = isMayaSpeaking
           ? "rgba(255, 90, 54, 0.75)"
           : "rgba(244, 243, 240, 0.45)";
         ctx.lineWidth = 1.5;

@@ -139,7 +139,7 @@ export function createJarvisHologram(initialColorHex: string): JarvisHologramRig
   const outerCageMesh = new THREE.Mesh(outerCageGeo, outerCageMat);
   coreGroup.add(outerCageMesh);
 
-  // 3B. Expressive 3D Holographic Eyes (mounted forward of wireShell so Mahi makes living eye contact)
+  // 3B. Expressive 3D Holographic Eyes (mounted forward of wireShell so Maya makes living eye contact)
   const eyesGroup = new THREE.Group();
   eyesGroup.position.set(0, 0.02, 0.315);
   root.add(eyesGroup);
@@ -535,7 +535,7 @@ export function createJarvisHologram(initialColorHex: string): JarvisHologramRig
     eqBarsGroup.visible = !compactOverlay;
 
     if (!compactOverlay) {
-      // Gentle heartbeat pulse when Mahi senses the user or is in affectionate mood
+      // Gentle heartbeat pulse when Maya senses the user or is in affectionate mood
       const heartbeat =
         isUserPresent || vibe === "girlfriend"
           ? Math.pow(Math.max(0, Math.sin(elapsed * 3.2)), 6) * 0.055
@@ -642,7 +642,7 @@ export function createJarvisHologram(initialColorHex: string): JarvisHologramRig
         eye.brow.rotation.z = Math.PI * 0.22 + browTilt;
       }
 
-      // Counter-rotate eyes slightly opposite to root tilt so Mahi holds gentle steady eye contact
+      // Counter-rotate eyes slightly opposite to root tilt so Maya holds gentle steady eye contact
       eyesGroup.position.y = 0.02 + Math.sin(elapsed * 2.1 * motion) * 0.006;
       eyesGroup.rotation.y = pointerX * 0.16;
       eyesGroup.rotation.x = -pointerY * 0.1;

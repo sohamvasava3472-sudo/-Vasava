@@ -21,8 +21,8 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: 'माही — वॉइस एआई असिस्टेंट',
-          short_name: 'माही वॉइस',
+          name: 'माया — वॉइस एआई असिस्टेंट',
+          short_name: 'माया वॉइस',
           description:
             'रीयल-टाइम हिंदी ऑडियो-टू-ऑडियो वॉइस असिस्टेंट, होम स्क्रीन से सीधे ऑन।',
           theme_color: '#0C0C0F',
@@ -52,9 +52,9 @@ export default defineConfig(() => {
           ],
           shortcuts: [
             {
-              name: 'माही वॉइस सीधे ऑन',
+              name: 'माया वॉइस सीधे ऑन',
               short_name: 'सीधे बोलें',
-              description: 'होम स्क्रीन से खुलते ही माही से सीधी बातचीत शुरू करें',
+              description: 'होम स्क्रीन से खुलते ही माया से सीधी बातचीत शुरू करें',
               url: '/?autostart=1&mode=voice',
               icons: [
                 {
@@ -65,9 +65,9 @@ export default defineConfig(() => {
               ],
             },
             {
-              name: 'माही वेक-वर्ड मोड',
-              short_name: 'माही सुनें',
-              description: 'माही वेक-वर्ड सुनने वाला मोड खोलें',
+              name: 'माया वेक-वर्ड मोड',
+              short_name: 'माया सुनें',
+              description: 'माया वेक-वर्ड सुनने वाला मोड खोलें',
               url: '/?autostart=0&mode=wake',
               icons: [
                 {
